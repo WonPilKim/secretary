@@ -19,7 +19,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8: 코드 축소·최적화·난독화 (Play "DEX 코드 최적화" 권장 사항). 매핑 파일은 AAB에 자동 포함된다.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
