@@ -10,17 +10,15 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
-/** 이 기기에만 저장하는 설정 (API 키, 자동 로그인 등). 로그인 자체는 Firebase 가 관리한다. */
+/** 이 기기에만 저장하는 설정 (자동 로그인, 음성 답변 등). 로그인 자체는 Firebase 가 관리한다. */
 class SettingsStore(private val context: Context) {
-    private val keyApi = stringPreferencesKey("claude_api_key")
-    private val keyModel = stringPreferencesKey("claude_model")
+    // 예전 버전에서 쓰던 Claude API 키 설정 (기능 삭제됨, 남은 값을 지우기 위해서만 사용)
+    private val legacyKeyApi = stringPreferencesKey("claude_api_key")
+    private val legacyKeyModel = stringPreferencesKey("claude_model")
     private val keyAutoLogin = booleanPreferencesKey("auto_login")
     private val keyLastLogin = stringPreferencesKey("last_login_id")
     private val keySpeak = booleanPreferencesKey("speak_replies")
     private val keySpeakTyped = booleanPreferencesKey("speak_typed")
-
-    val apiKey: Flow<String> = context.dataStore.data.map { it[keyApi] ?: "" }
-    val model: Flow<String> = context.dataStore.data.map { it[keyModel] ?: DEFAULT_MODEL }
 
     /** 앱을 다시 켜도 로그인을 유지할지 (기본: 유지) */
     val autoLogin: Flow<Boolean> = context.dataStore.data.map { it[keyAutoLogin] ?: true }
@@ -37,10 +35,11 @@ class SettingsStore(private val context: Context) {
     suspend fun setSpeakReplies(on: Boolean) = context.dataStore.edit { it[keySpeak] = on }
     suspend fun setSpeakTyped(on: Boolean) = context.dataStore.edit { it[keySpeakTyped] = on }
 
-    suspend fun save(apiKey: String, model: String) {
+    /** 예전 버전에서 저장한 Claude API 키가 남아 있으면 지운다 */
+    suspend fun removeLegacyApiKey() {
         context.dataStore.edit {
-            it[keyApi] = apiKey.trim()
-            it[keyModel] = model.trim().ifEmpty { DEFAULT_MODEL }
+            it.remove(legacyKeyApi)
+            it.remove(legacyKeyModel)
         }
     }
 
@@ -54,9 +53,5 @@ class SettingsStore(private val context: Context) {
             it[keyAutoLogin] = autoLogin
             it[keyLastLogin] = loginId.trim().lowercase()
         }
-    }
-
-    companion object {
-        const val DEFAULT_MODEL = "claude-sonnet-5-5"
     }
 }

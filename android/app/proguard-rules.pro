@@ -10,7 +10,7 @@
 # Kotlin 메타데이터·제네릭·어노테이션 정보 유지 (코루틴·Compose 안전용)
 -keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod
 
-# OkHttp 가 선택적으로 참조하는 클래스(없어도 정상 동작)
+# 라이브러리(Firebase 내부 통신 등)가 선택적으로 참조하는 클래스(없어도 정상 동작)
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**

@@ -74,9 +74,6 @@ fun SettingsScreen() {
     val settings = context.app().settings
     val scope = rememberCoroutineScope()
 
-    var apiKey by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf(SettingsStore.DEFAULT_MODEL) }
-    var showKey by remember { mutableStateOf(false) }
     var askLogout by remember { mutableStateOf(false) }
     var askDelete by remember { mutableStateOf(false) }
     var deletePassword by remember { mutableStateOf("") }
@@ -90,11 +87,6 @@ fun SettingsScreen() {
     val speakReplies by remember { settings.speakReplies }.collectAsState(initial = true)
     val speakTyped by remember { settings.speakTyped }.collectAsState(initial = false)
     var showEmailDialog by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        apiKey = settings.apiKey.first()
-        model = settings.model.first()
-    }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenHeader("설정")
@@ -146,49 +138,6 @@ fun SettingsScreen() {
                     }
                 }
             }
-
-            HorizontalDivider()
-
-            Text("회의록 AI 요약 (선택)", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(
-                value = apiKey,
-                onValueChange = { apiKey = it },
-                label = { Text("Claude API 키") },
-                placeholder = { Text("sk-ant-...") },
-                singleLine = true,
-                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    IconButton(onClick = { showKey = !showKey }) {
-                        Icon(
-                            if (showKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                            contentDescription = "키 보기",
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = model,
-                onValueChange = { model = it },
-                label = { Text("모델") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                "API 키가 없어도 회의록은 무료 요약으로 정리돼요. 키를 넣으면 Claude AI가 더 자연스럽게 요약해요(유료).\n" +
-                    "API 키는 console.anthropic.com 에서 발급받을 수 있어요. 키는 이 기기에만 저장됩니다.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Button(
-                onClick = {
-                    scope.launch {
-                        settings.save(apiKey, model)
-                        Toast.makeText(context, "저장했어요.", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("저장") }
 
             HorizontalDivider()
 

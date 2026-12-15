@@ -3,7 +3,6 @@ package com.malbiseo
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
-import com.malbiseo.ai.ClaudeClient
 import com.malbiseo.data.AuthRepository
 import com.malbiseo.data.SettingsStore
 import com.malbiseo.reminder.ReminderScheduler
@@ -18,7 +17,6 @@ import kotlinx.coroutines.launch
 class MalbiseoApp : Application() {
     lateinit var settings: SettingsStore
         private set
-    val claude: ClaudeClient by lazy { ClaudeClient() }
     val auth: AuthRepository by lazy { AuthRepository() }
     val speaker: Speaker by lazy { Speaker(this) }
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -32,6 +30,8 @@ class MalbiseoApp : Application() {
         ReminderScheduler.createChannel(this)
         // 자동 로그인을 꺼두었으면 앱을 새로 켤 때마다 로그아웃
         appScope.launch { auth.applyAutoLogin(settings.autoLogin.first()) }
+        // Claude API 키 기능 삭제: 예전에 입력해 둔 키가 있으면 기기에서 지운다
+        appScope.launch { settings.removeLegacyApiKey() }
     }
 }
 

@@ -381,7 +381,6 @@ fun MeetingDetailScreen(id: Long, onBack: () -> Unit) {
     var editing by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var askDelete by remember { mutableStateOf(false) }
-    val hasApiKey by remember { app.settings.apiKey.map { it.isNotBlank() } }.collectAsState(initial = false)
 
     val m = meeting ?: run {
         Column { ScreenHeader("회의록", onBack = onBack) }
@@ -393,18 +392,8 @@ fun MeetingDetailScreen(id: Long, onBack: () -> Unit) {
         error = null
         scope.launch {
             try {
-                val apiKey = app.settings.apiKey.first()
-                val summary = if (apiKey.isBlank()) {
-                    // API 키가 없으면 기기 안에서 무료 요약
-                    withContext(Dispatchers.Default) { LocalSummarizer.summarize(m.title, m.transcript) }
-                } else {
-                    app.claude.summarizeMeeting(
-                        apiKey = apiKey,
-                        model = app.settings.model.first(),
-                        title = m.title,
-                        transcript = m.transcript,
-                    )
-                }
+                // 기기 안에서 무료로 요약 (외부 전송 없음)
+                val summary = withContext(Dispatchers.Default) { LocalSummarizer.summarize(m.title, m.transcript) }
                 dao.update(m.copy(summary = summary))
             } catch (e: Exception) {
                 error = e.message ?: "요약 중 오류가 발생했어요."
@@ -467,9 +456,7 @@ fun MeetingDetailScreen(id: Long, onBack: () -> Unit) {
                     }
                     if (m.summary == null && error == null && !summarizing) {
                         Text(
-                            if (hasApiKey) "버튼을 누르면 Claude AI가 논의 내용·결정 사항·할 일을 정리해 드려요."
-                            else "버튼을 누르면 논의 내용·결정 사항·할 일을 무료로 정리해 드려요.\n" +
-                                "(설정에서 Claude API 키를 넣으면 더 자연스러운 AI 요약을 쓸 수 있어요)",
+                            "버튼을 누르면 논의 내용·결정 사항·할 일을 무료로 정리해 드려요.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
