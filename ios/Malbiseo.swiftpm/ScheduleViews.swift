@@ -141,6 +141,8 @@ struct ScheduleEditView: View {
     @State private var error: String?
     @State private var askDelete = false
     @StateObject private var speech = SpeechRecorder()
+    /// 음성으로 날짜·시간을 맞췄을 때 보여주는 안내
+    @State private var voiceNote: String?
 
     init(existing: Schedule?, day: Date) {
         self.existing = existing
@@ -174,9 +176,10 @@ struct ScheduleEditView: View {
                     if speech.listening {
                         Text("듣는 중… \(speech.partial)").font(.footnote).foregroundColor(.brand)
                     }
+                    if let n = voiceNote { Text(n).font(.footnote).foregroundColor(.brand) }
                     if let e = speech.errorMessage { Text(e).font(.footnote).foregroundColor(.red) }
                 } footer: {
-                    Text("🎤 버튼을 누르고 말하면 제목이 입력돼요. 끝에 \"저장\"이라고 말하면 바로 저장돼요. (예: \"치과 예약 저장\")")
+                    Text("🎤 날짜·시간·제목을 한 번에 말하면 모두 채워져요. 끝에 \"저장\"이라고 하면 바로 저장돼요.\n예: \"내일 오후 3시 치과 예약 저장\"")
                 }
 
                 Section {
@@ -218,14 +221,27 @@ struct ScheduleEditView: View {
             }
         }
         .onAppear {
-            speech.onFinal = { text in title = text }
-            // "… 저장"으로 끝나면 제목을 넣고 바로 저장
+            speech.onFinal = { text in applyVoice(text) }
+            // "… 저장"으로 끝나면 채운 뒤 바로 저장
             speech.onSaveWord = { text in
-                if !text.isEmpty { title = text }
+                if !text.isEmpty { applyVoice(text) }
                 Task { await save() }
             }
         }
         .onDisappear { speech.stop() }
+    }
+
+    /// "내일 오후 3시 치과 예약" → 날짜·시간은 달력에, 나머지는 제목에
+    private func applyVoice(_ text: String) {
+        let r = ScheduleParser.parse(text)
+        guard r.hasWhen else { title = text; voiceNote = nil; return }
+        if let t = r.title { title = t }
+        let cal = Calendar.current
+        let day = r.day ?? cal.startOfDay(for: start)              // 날짜를 안 말하면 고른 날짜 그대로
+        let hour = r.hour ?? cal.component(.hour, from: start)      // 시간을 안 말하면 지금 시간 그대로
+        let minute = r.hour == nil ? cal.component(.minute, from: start) : (r.minute ?? 0)
+        if let d = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day) { start = d }
+        voiceNote = "날짜·시간을 \(Fmt.date.string(from: start)) \(Fmt.time.string(from: start))(으)로 맞췄어요."
     }
 
     private var shareText: String {
