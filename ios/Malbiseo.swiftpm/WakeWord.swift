@@ -92,6 +92,10 @@ final class WakeListener: ObservableObject {
     private var segmentStartedAt = Date()
     private var quickFailures = 0
     private var followUp = false
+    /// "말비서"를 알아들으면 "네" 하고 대답한다 (마이크를 끄지 않고 그대로 재생)
+    private let voice = AVSpeechSynthesizer()
+    /// 마이크에 다시 들어온 "네"는 명령에서 뺀다
+    private static let echoYes = "^\\s*네[\\s,.!?~]*"
 
     var isActive: Bool { mode != .off }
 
@@ -182,8 +186,10 @@ final class WakeListener: ObservableObject {
 
         if mode == .waiting, let r = t.range(of: Self.wakeWord, options: [.regularExpression, .backwards]) {
             mode = .command
-            heard = String(t[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-            AudioServicesPlaySystemSound(1113)   // 띵 — 알아들었다는 소리
+            heard = String(t[r.upperBound...])
+                .replacingOccurrences(of: Self.echoYes, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            sayYes()
             onWake()
             armSilence(firstWait: true)
         } else if mode == .command, !t.isEmpty {
@@ -193,6 +199,7 @@ final class WakeListener: ObservableObject {
             } else if followUp {
                 now = t   // 되물은 대답은 "말비서" 없이 말한다
             }
+            if !followUp { now = now?.replacingOccurrences(of: Self.echoYes, with: "", options: .regularExpression) }
             if let n = now?.trimmingCharacters(in: .whitespacesAndNewlines), n != heard {
                 heard = n
                 armSilence(firstWait: heard.isEmpty)
@@ -233,6 +240,14 @@ final class WakeListener: ObservableObject {
             guard !Task.isCancelled, let self, self.mode == .command, s == self.session else { return }
             if self.heard.isEmpty { self.backToWaiting() } else { self.finish() }
         }
+    }
+
+    private func sayYes() {
+        let u = AVSpeechUtterance(string: "네")
+        u.voice = AVSpeechSynthesisVoice(language: "ko-KR")
+        u.rate = AVSpeechUtteranceDefaultSpeechRate
+        if voice.isSpeaking { voice.stopSpeaking(at: .immediate) }
+        voice.speak(u)
     }
 
     private func backToWaiting() {
