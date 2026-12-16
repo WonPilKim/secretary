@@ -8,6 +8,8 @@ final class AppModel: ObservableObject {
     @Published var memos: [Memo] = []
     @Published var meetings: [Meeting] = []
     @Published var schedules: [Schedule] = []
+    /// 비서 대화 (앱이 켜져 있는 동안 유지, 탭을 바꿔도 남음)
+    @Published var chat: [ChatMessage] = []
     @Published var loading = false
     @Published var errorMessage: String?
 
@@ -35,6 +37,7 @@ final class AppModel: ObservableObject {
         memos = []
         meetings = []
         schedules = []
+        chat = []
         UserDefaults.standard.removeObject(forKey: storeKey)
     }
 

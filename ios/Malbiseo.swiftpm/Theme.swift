@@ -118,6 +118,8 @@ enum Fmt {
     static let dateTime = make("yyyy.MM.dd HH:mm")
     static let time = make("a h:mm")
     static let year = make("yyyy년")
+    static let clock = make("a h시 m분")
+    static let fullDate = make("yyyy년 M월 d일 EEEE")
 
     static func duration(_ sec: Int) -> String { String(format: "%d:%02d", sec / 60, sec % 60) }
 

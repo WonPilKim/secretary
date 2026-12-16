@@ -1,32 +1,87 @@
 import SwiftUI
 
 /// 안드로이드 앱과 같은 아래 탭 5개: 비서 · 메모 · 회의록 · 일정 · 설정
-enum AppTab: Hashable { case assistant, memos, meetings, schedule, settings }
+enum AppTab: Hashable, CaseIterable {
+    case assistant, memos, meetings, schedule, settings
 
+    var title: String {
+        switch self {
+        case .assistant: return "비서"
+        case .memos: return "메모"
+        case .meetings: return "회의록"
+        case .schedule: return "일정"
+        case .settings: return "설정"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .assistant: return "bubble.left.and.bubble.right.fill"
+        case .memos: return "note.text"
+        case .meetings: return "waveform"
+        case .schedule: return "calendar"
+        case .settings: return "gearshape.fill"
+        }
+    }
+}
+
+/// 최신 iPadOS 는 기본 탭을 화면 위에 두기 때문에, 안드로이드처럼 아래 탭 막대를 직접 그린다.
 struct MainTabView: View {
     @EnvironmentObject var model: AppModel
     @State private var tab: AppTab = .assistant
 
     var body: some View {
-        TabView(selection: $tab) {
-            AssistantView(tab: $tab)
-                .tabItem { Label("비서", systemImage: "bubble.left.and.bubble.right.fill") }
-                .tag(AppTab.assistant)
-            MemoTabView()
-                .tabItem { Label("메모", systemImage: "note.text") }
-                .tag(AppTab.memos)
-            MeetingTabView()
-                .tabItem { Label("회의록", systemImage: "waveform") }
-                .tag(AppTab.meetings)
-            ScheduleTabView()
-                .tabItem { Label("일정", systemImage: "calendar") }
-                .tag(AppTab.schedule)
-            SettingsTabView()
-                .tabItem { Label("설정", systemImage: "gearshape.fill") }
-                .tag(AppTab.settings)
+        VStack(spacing: 0) {
+            // 탭을 바꿔도 각 화면의 상태(스크롤, 입력 중인 글)가 유지되도록 모두 올려두고 보이는 것만 바꾼다
+            ZStack {
+                AssistantView(tab: $tab).opacity(tab == .assistant ? 1 : 0).allowsHitTesting(tab == .assistant)
+                MemoTabView().opacity(tab == .memos ? 1 : 0).allowsHitTesting(tab == .memos)
+                MeetingTabView().opacity(tab == .meetings ? 1 : 0).allowsHitTesting(tab == .meetings)
+                ScheduleTabView().opacity(tab == .schedule ? 1 : 0).allowsHitTesting(tab == .schedule)
+                SettingsTabView().opacity(tab == .settings ? 1 : 0).allowsHitTesting(tab == .settings)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            BottomBar(tab: $tab)
         }
-        .tint(.brand)
+        .background(Color.appBackground.ignoresSafeArea())
         .task { if model.memos.isEmpty && model.meetings.isEmpty && model.schedules.isEmpty { await model.reload() } }
+    }
+}
+
+/// 안드로이드 NavigationBar 와 같은 모양: 선택된 탭은 아이콘 뒤에 연보라 캡슐
+struct BottomBar: View {
+    @Binding var tab: AppTab
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 0) {
+                ForEach(AppTab.allCases, id: \.self) { t in
+                    Button { tab = t } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: t.icon)
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundColor(tab == t ? .onBrandContainer : .subText)
+                                .frame(width: 60, height: 30)
+                                .background(tab == t ? Color.brandContainer : Color.clear)
+                                .clipShape(Capsule())
+                            Text(t.title)
+                                .font(.caption.weight(tab == t ? .bold : .regular))
+                                .foregroundColor(tab == t ? .primary : .subText)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 8)
+                        .padding(.bottom, 6)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Color.cardBackground.ignoresSafeArea(edges: .bottom))
     }
 }
 
