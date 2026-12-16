@@ -21,6 +21,14 @@ struct MeetingTabView: View {
                             ForEach(model.meetings) { m in
                                 NavigationLink { MeetingDetailView(meetingId: m.id) } label: { MeetingCard(meeting: m) }
                                     .buttonStyle(.plain)
+                                    .contextMenu {
+                                        ShareLink(item: ShareText.meeting(m)) {
+                                            Label("공유 (카카오톡 등)", systemImage: "square.and.arrow.up")
+                                        }
+                                        Button { UIPasteboard.general.string = ShareText.meeting(m) } label: {
+                                            Label("전체 복사", systemImage: "doc.on.doc")
+                                        }
+                                    }
                             }
                         }
                         .padding(.horizontal, 16)
@@ -295,7 +303,7 @@ struct MeetingDetailView: View {
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
-                ShareLink(item: shareText(m)) { Image(systemName: "square.and.arrow.up") }
+                ShareLink(item: ShareText.meeting(m)) { Label("공유", systemImage: "square.and.arrow.up") }
                 Button(role: .destructive) { askDelete = true } label: { Image(systemName: "trash") }
             }
         }

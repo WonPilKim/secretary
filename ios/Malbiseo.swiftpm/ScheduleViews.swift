@@ -25,6 +25,16 @@ struct ScheduleTabView: View {
                     Spacer()
                     if !items.isEmpty {
                         Text("\(items.filter { $0.done }.count)/\(items.count) 완료").font(.caption).foregroundColor(.subText)
+                        Menu {
+                            ShareLink(item: ShareText.day(day, items)) {
+                                Label("이 날 일정 모두 공유", systemImage: "square.and.arrow.up")
+                            }
+                            ShareLink(item: IcsFile.url(for: items, name: "malbiseo_\(Fmt.dateTime.string(from: day).prefix(10))")) {
+                                Label("이 날 일정 모두 캘린더로", systemImage: "calendar.badge.plus")
+                            }
+                        } label: {
+                            Image(systemName: "square.and.arrow.up").font(.subheadline.weight(.semibold))
+                        }
                     }
                     if !Calendar.current.isDateInToday(day) {
                         Button("오늘") { day = Date() }.font(.subheadline)
@@ -102,6 +112,14 @@ struct ScheduleRow: View {
                     .foregroundColor(item.done ? .brand : .subText)
             }
             .buttonStyle(.plain)
+            Menu {
+                ShareLink(item: ShareText.schedule(item)) { Label("공유 (카카오톡 등)", systemImage: "square.and.arrow.up") }
+                ShareLink(item: IcsFile.url(for: [item], name: "malbiseo_\(item.id)")) {
+                    Label("캘린더에 추가", systemImage: "calendar.badge.plus")
+                }
+            } label: {
+                Image(systemName: "ellipsis").foregroundColor(.subText).padding(8)
+            }
         }
         .contentShape(Rectangle())
         .card()

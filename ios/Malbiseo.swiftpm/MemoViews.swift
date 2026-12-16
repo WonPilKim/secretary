@@ -85,6 +85,7 @@ struct MemoCard: View {
                 Text(Fmt.shortDateTime.string(from: memo.createdAt)).font(.caption).foregroundColor(.subText)
             }
             Menu {
+                ShareLink(item: ShareText.memo(memo)) { Label("공유 (카카오톡 등)", systemImage: "square.and.arrow.up") }
                 Button { UIPasteboard.general.string = memo.text } label: { Label("복사", systemImage: "doc.on.doc") }
                 Button(role: .destructive, action: onDelete) { Label("삭제", systemImage: "trash") }
             } label: {
@@ -93,6 +94,7 @@ struct MemoCard: View {
         }
         .card()
         .contextMenu {
+            ShareLink(item: ShareText.memo(memo)) { Label("공유 (카카오톡 등)", systemImage: "square.and.arrow.up") }
             Button { UIPasteboard.general.string = memo.text } label: { Label("복사", systemImage: "doc.on.doc") }
             Button(role: .destructive, action: onDelete) { Label("삭제", systemImage: "trash") }
         }
