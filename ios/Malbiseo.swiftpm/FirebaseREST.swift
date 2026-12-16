@@ -175,6 +175,50 @@ enum FirebaseREST {
                            body: ["fields": ["done": ["booleanValue": done]]])
     }
 
+    static func addMeeting(_ s: Session, title: String, transcript: String, durationSec: Int) async throws -> Meeting {
+        let id = newId()
+        let now = Date()
+        _ = try await send(s, method: "PATCH", path: "users/\(s.uid)/meetings/\(id)", body: [
+            "fields": [
+                "title": ["stringValue": title],
+                "transcript": ["stringValue": transcript],
+                "summary": ["nullValue": NSNull()],
+                "durationSec": ["integerValue": String(durationSec)],
+                "createdAt": ["integerValue": ms(now)],
+            ] as [String: Any],
+        ])
+        return Meeting(id: id, title: title, transcript: transcript, summary: nil, durationSec: durationSec, createdAt: now)
+    }
+
+    static func setMeetingSummary(_ s: Session, id: String, summary: String) async throws {
+        _ = try await send(s, method: "PATCH", path: "users/\(s.uid)/meetings/\(id)",
+                           query: [URLQueryItem(name: "updateMask.fieldPaths", value: "summary")],
+                           body: ["fields": ["summary": ["stringValue": summary]]])
+    }
+
+    static func deleteMeeting(_ s: Session, id: String) async throws {
+        _ = try await send(s, method: "DELETE", path: "users/\(s.uid)/meetings/\(id)")
+    }
+
+    /// 일정 저장 (새 일정이면 만들고, 있으면 통째로 바꾼다)
+    static func saveSchedule(_ s: Session, _ item: Schedule) async throws {
+        _ = try await send(s, method: "PATCH", path: "users/\(s.uid)/schedules/\(item.id)", body: [
+            "fields": [
+                "title": ["stringValue": item.title],
+                "note": ["stringValue": item.note],
+                "startAt": ["integerValue": ms(item.startAt)],
+                "remindBeforeMin": ["integerValue": String(item.remindBeforeMin)],
+                "done": ["booleanValue": item.done],
+            ] as [String: Any],
+        ])
+    }
+
+    static func deleteSchedule(_ s: Session, id: String) async throws {
+        _ = try await send(s, method: "DELETE", path: "users/\(s.uid)/schedules/\(id)")
+    }
+
+    private static func ms(_ d: Date) -> String { String(Int64(d.timeIntervalSince1970 * 1000)) }
+
     // MARK: Firestore 공통 도우미
 
     private static func list(_ s: Session, _ collection: String, orderBy: String) async throws -> [(String, [String: Any])] {

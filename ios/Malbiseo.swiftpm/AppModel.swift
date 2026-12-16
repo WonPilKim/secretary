@@ -10,6 +10,9 @@ final class AppModel: ObservableObject {
     @Published var schedules: [Schedule] = []
     /// 비서 대화 (앱이 켜져 있는 동안 유지, 탭을 바꿔도 남음)
     @Published var chat: [ChatMessage] = []
+    /// 비서에서 "회의 시작" / "일정 추가" 를 말하면 해당 화면을 연다
+    @Published var openRecorder = false
+    @Published var openNewSchedule = false
     @Published var loading = false
     @Published var errorMessage: String?
 
@@ -89,6 +92,44 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: 회의록
+
+    func addMeeting(title: String, transcript: String, durationSec: Int) async -> Meeting? {
+        do {
+            let s = try await validSession()
+            let t = title.trimmingCharacters(in: .whitespaces)
+            let m = try await FirebaseREST.addMeeting(s, title: t.isEmpty ? "제목 없는 회의" : t,
+                                                      transcript: transcript, durationSec: durationSec)
+            meetings.insert(m, at: 0)
+            return m
+        } catch {
+            handle(error)
+            return nil
+        }
+    }
+
+    /// 무료 요약 (기기 안에서 처리) 후 저장
+    func summarize(_ m: Meeting) async throws {
+        let summary = try LocalSummarizer.summarize(title: m.title, transcript: m.transcript)
+        let s = try await validSession()
+        try await FirebaseREST.setMeetingSummary(s, id: m.id, summary: summary)
+        if let i = meetings.firstIndex(where: { $0.id == m.id }) {
+            let o = meetings[i]
+            meetings[i] = Meeting(id: o.id, title: o.title, transcript: o.transcript, summary: summary,
+                                  durationSec: o.durationSec, createdAt: o.createdAt)
+        }
+    }
+
+    func deleteMeeting(_ m: Meeting) async {
+        do {
+            let s = try await validSession()
+            try await FirebaseREST.deleteMeeting(s, id: m.id)
+            meetings.removeAll { $0.id == m.id }
+        } catch {
+            handle(error)
+        }
+    }
+
     // MARK: 일정
 
     func toggleDone(_ item: Schedule) async {
@@ -98,8 +139,35 @@ final class AppModel: ObservableObject {
         do {
             let s = try await validSession()
             try await FirebaseREST.setScheduleDone(s, id: item.id, done: newValue)
+            if let j = schedules.firstIndex(where: { $0.id == item.id }) { await Reminders.schedule(schedules[j]) }
         } catch {
             if let j = schedules.firstIndex(where: { $0.id == item.id }) { schedules[j].done = !newValue }
+            handle(error)
+        }
+    }
+
+    func saveSchedule(_ item: Schedule) async -> Bool {
+        do {
+            let s = try await validSession()
+            try await FirebaseREST.saveSchedule(s, item)
+            schedules.removeAll { $0.id == item.id }
+            schedules.append(item)
+            schedules.sort { $0.startAt < $1.startAt }
+            await Reminders.schedule(item)
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    func deleteSchedule(_ item: Schedule) async {
+        do {
+            let s = try await validSession()
+            try await FirebaseREST.deleteSchedule(s, id: item.id)
+            schedules.removeAll { $0.id == item.id }
+            Reminders.cancel(item.id)
+        } catch {
             handle(error)
         }
     }

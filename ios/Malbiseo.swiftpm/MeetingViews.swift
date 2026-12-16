@@ -1,37 +1,47 @@
 import SwiftUI
 import UIKit
 
-/// 회의록 탭: 목록(카드) → 상세(요약, 녹취록, 공유)
+/// 회의록 탭: 목록(카드) → 상세(요약, 녹취록, 공유) / 오른쪽 아래 "회의 기록"
 struct MeetingTabView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
         NavigationStack {
-            TabScreen {
-                ScreenHeader(title: "회의록", subtitle: "받아쓰고, 요약하고")
+            ZStack(alignment: .bottomTrailing) {
+                TabScreen {
+                    ScreenHeader(title: "회의록", subtitle: "받아쓰고, 요약하고")
 
-                Label("회의 받아쓰기는 곧 추가돼요. 지금은 안드로이드 앱에서 기록한 회의록을 볼 수 있어요.",
-                      systemImage: "info.circle")
-                    .font(.footnote).foregroundColor(.subText)
-                    .padding(.horizontal, 20)
-
-                if model.loading && model.meetings.isEmpty {
-                    ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)
-                } else if model.meetings.isEmpty {
-                    EmptyStateView(systemName: "waveform", title: "아직 회의록이 없어요",
-                                   message: "안드로이드 앱에서 회의 기록을 시작하면\n여기에서도 볼 수 있어요")
-                } else {
-                    LazyVStack(spacing: 10) {
-                        ForEach(model.meetings) { m in
-                            NavigationLink { MeetingDetailView(meeting: m) } label: { MeetingCard(meeting: m) }
-                                .buttonStyle(.plain)
+                    if model.loading && model.meetings.isEmpty {
+                        ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)
+                    } else if model.meetings.isEmpty {
+                        EmptyStateView(systemName: "waveform", title: "아직 회의록이 없어요",
+                                       message: "회의 기록을 누르면 말하는 내용을 받아 적고\n핵심만 정리해 드려요")
+                    } else {
+                        LazyVStack(spacing: 10) {
+                            ForEach(model.meetings) { m in
+                                NavigationLink { MeetingDetailView(meetingId: m.id) } label: { MeetingCard(meeting: m) }
+                                    .buttonStyle(.plain)
+                            }
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 72)
                     }
-                    .padding(.horizontal, 16)
                 }
+
+                Button { model.openRecorder = true } label: {
+                    Label("회의 기록", systemImage: "mic.fill")
+                        .font(.headline)
+                        .padding(.horizontal, 20).padding(.vertical, 14)
+                        .background(Color.brand)
+                        .foregroundColor(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
+                }
+                .padding(20)
             }
             .toolbar(.hidden, for: .navigationBar)
         }
+        .fullScreenCover(isPresented: $model.openRecorder) { MeetingRecordView() }
     }
 }
 
@@ -69,47 +79,233 @@ struct MeetingCard: View {
     }
 }
 
-struct MeetingDetailView: View {
-    let meeting: Meeting
+// MARK: - 회의 기록 (실시간 받아쓰기)
 
-    private var shareText: String {
-        var t = "\(meeting.title)\n\(Fmt.dateTime.string(from: meeting.createdAt))\n\n"
-        if let s = meeting.summary { t += s + "\n\n" }
-        return t + "— 녹취록 —\n" + meeting.transcript
-    }
+struct MeetingRecordView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var speech = SpeechRecorder()
+    @State private var title = "회의 " + Fmt.dateTime.string(from: Date())
+    @State private var lines: [String] = []
+    @State private var elapsed = 0
+    @State private var saving = false
+    @State private var askDiscard = false
+    private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                TextField("회의 제목", text: $title)
+                    .padding(14)
+                    .background(Color.cardBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.cardBorder, lineWidth: 1))
+
+                HStack(spacing: 12) {
+                    Text(Fmt.duration(elapsed)).font(.system(size: 34, weight: .semibold, design: .rounded)).monospacedDigit()
+                    if speech.listening {
+                        Circle().fill(Color.red).frame(width: 10, height: 10)
+                        Text("듣는 중").foregroundColor(.brand)
+                        ProgressView(value: Double(speech.level)).tint(.brand).frame(maxWidth: 240)
+                    } else if saving {
+                        ProgressView()
+                        Text("저장 중…").foregroundColor(.subText)
+                    } else {
+                        Text(lines.isEmpty ? "시작을 누르세요" : "일시정지됨").foregroundColor(.subText)
+                    }
+                    Spacer()
+                }
+
+                if let err = speech.errorMessage {
+                    Text(err).font(.footnote).foregroundColor(.red)
+                }
+
+                // 실시간 받아쓰기
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if lines.isEmpty && speech.partial.isEmpty {
+                                Text(speech.listening ? "말씀하시면 여기에 실시간으로 적혀요" : "시작을 누르면 말하는 내용이\n실시간으로 받아 적혀요")
+                                    .foregroundColor(.subText)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 60)
+                            }
+                            TranscriptText(text: lines.joined(separator: "\n"))
+                            if !speech.partial.isEmpty {
+                                (Text("[\(Fmt.duration(elapsed))] ").foregroundColor(.brand).bold()
+                                 + Text(speech.partial).italic().foregroundColor(.subText)
+                                 + Text(" ▍").foregroundColor(.brand))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            Color.clear.frame(height: 1).id("end")
+                        }
+                        .padding(16)
+                    }
+                    .background(Color.cardBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.cardBorder, lineWidth: 1))
+                    .onChange(of: lines.count) { _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+                    .onChange(of: speech.partial) { _ in proxy.scrollTo("end", anchor: .bottom) }
+                }
+
+                HStack(spacing: 12) {
+                    Button {
+                        if speech.listening { speech.stop() } else { Task { await speech.start(continuous: true) } }
+                    } label: {
+                        Label(speech.listening ? "일시정지" : (lines.isEmpty ? "시작" : "계속"),
+                              systemImage: speech.listening ? "pause.fill" : "mic.fill")
+                            .frame(maxWidth: .infinity).padding(.vertical, 14)
+                            .overlay(Capsule().stroke(Color.brand, lineWidth: 1.5))
+                    }
+                    .disabled(saving)
+                    Button { Task { await save() } } label: {
+                        Text("종료 및 저장").bold()
+                            .frame(maxWidth: .infinity).padding(.vertical, 14)
+                            .background(Color.brand).foregroundColor(.white)
+                            .clipShape(Capsule())
+                    }
+                    .disabled(saving)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: 900)
+            .frame(maxWidth: .infinity)
+            .background(Color.appBackground.ignoresSafeArea())
+            .navigationTitle("회의 기록")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("닫기") { if lines.isEmpty && speech.partial.isEmpty { close() } else { askDiscard = true } }
+                }
+            }
+            .alert("기록 취소", isPresented: $askDiscard) {
+                Button("나가기", role: .destructive) { close() }
+                Button("계속 기록", role: .cancel) {}
+            } message: {
+                Text("저장하지 않은 회의 기록이 사라져요. 나갈까요?")
+            }
+        }
+        .onAppear {
+            speech.onFinal = { text in lines.append("[\(Fmt.duration(elapsed))] \(text)") }
+        }
+        .onReceive(ticker) { _ in if speech.listening { elapsed += 1 } }
+        .onDisappear { speech.stop() }
+    }
+
+    private func close() {
+        speech.stop()
+        dismiss()
+    }
+
+    private func save() async {
+        saving = true
+        if speech.listening { speech.stop() }
+        // 마지막 문장이 확정될 시간 (최대 2초)
+        var waited = 0
+        while !speech.partial.isEmpty && waited < 20 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            waited += 1
+        }
+        guard !lines.isEmpty else {
+            saving = false
+            speech.errorMessage = "기록된 내용이 없어요."
+            return
+        }
+        if await model.addMeeting(title: title, transcript: lines.joined(separator: "\n"), durationSec: elapsed) != nil {
+            dismiss()
+        }
+        saving = false
+    }
+}
+
+// MARK: - 상세
+
+struct MeetingDetailView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let meetingId: String
+    @State private var summarizing = false
+    @State private var error: String?
+    @State private var askDelete = false
+
+    private var meeting: Meeting? { model.meetings.first { $0.id == meetingId } }
+
+    var body: some View {
+        Group {
+            if let meeting { content(meeting) } else { Text("회의록을 찾을 수 없어요").foregroundColor(.subText) }
+        }
+        .background(Color.appBackground.ignoresSafeArea())
+    }
+
+    private func shareText(_ m: Meeting) -> String {
+        var t = "\(m.title)\n\(Fmt.dateTime.string(from: m.createdAt))\n\n"
+        if let s = m.summary { t += s + "\n\n" }
+        return t + "— 녹취록 —\n" + m.transcript
+    }
+
+    private func content(_ m: Meeting) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("\(Fmt.dateTime.string(from: meeting.createdAt)) · \(Fmt.duration(meeting.durationSec))")
+                Text("\(Fmt.dateTime.string(from: m.createdAt)) · \(Fmt.duration(m.durationSec))")
                     .font(.subheadline).foregroundColor(.subText)
 
+                // 요약 (무료, 기기 안에서 처리)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("요약").font(.headline)
-                    if let s = meeting.summary {
+                    HStack {
+                        Text("요약").font(.headline)
+                        Spacer()
+                        if summarizing {
+                            ProgressView()
+                        } else {
+                            Button {
+                                Task {
+                                    summarizing = true
+                                    error = nil
+                                    do { try await model.summarize(m) } catch { self.error = error.localizedDescription }
+                                    summarizing = false
+                                }
+                            } label: {
+                                Label(m.summary == nil ? "요약하기" : "다시 요약", systemImage: "sparkles")
+                                    .font(.subheadline.weight(.semibold))
+                                    .padding(.horizontal, 12).padding(.vertical, 6)
+                                    .background(Color.cardBackground)
+                                    .clipShape(Capsule())
+                            }
+                        }
+                    }
+                    if let error { Text(error).font(.footnote).foregroundColor(.red) }
+                    if let s = m.summary {
                         Text(s).textSelection(.enabled)
-                    } else {
-                        Text("아직 요약이 없어요. 안드로이드 앱에서 '요약하기'를 누르면 여기에도 보여요.")
+                    } else if error == nil && !summarizing {
+                        Text("버튼을 누르면 논의 내용·결정 사항·할 일을 무료로 정리해 드려요.")
                             .font(.footnote).foregroundColor(.subText)
                     }
                 }
                 .card(.brandContainer.opacity(0.6))
 
                 Text("녹취록").font(.headline)
-                TranscriptText(text: meeting.transcript).textSelection(.enabled)
+                TranscriptText(text: m.transcript).textSelection(.enabled)
             }
             .padding(16)
             .frame(maxWidth: 900, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .background(Color.appBackground.ignoresSafeArea())
-        .navigationTitle(meeting.title.isEmpty ? "회의록" : meeting.title)
+        .navigationTitle(m.title.isEmpty ? "회의록" : m.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button { UIPasteboard.general.string = shareText } label: { Image(systemName: "doc.on.doc") }
-                ShareLink(item: shareText) { Image(systemName: "square.and.arrow.up") }
+                ShareLink(item: shareText(m)) { Image(systemName: "square.and.arrow.up") }
+                Button(role: .destructive) { askDelete = true } label: { Image(systemName: "trash") }
             }
+        }
+        .alert("회의록 삭제", isPresented: $askDelete) {
+            Button("삭제", role: .destructive) {
+                Task { await model.deleteMeeting(m); dismiss() }
+            }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("이 회의록을 삭제할까요? 되돌릴 수 없어요.")
         }
     }
 }

@@ -31,6 +31,10 @@ let package = Package(
                 .landscapeRight,
                 .landscapeLeft,
                 .portraitUpsideDown(.when(deviceFamilies: [.pad]))
+            ],
+            capabilities: [
+                .microphone(purposeString: "회의 내용을 받아 적고, 비서에게 말로 부탁할 때 마이크를 사용합니다."),
+                .speechRecognition(purposeString: "말한 내용을 글자로 바꾸기 위해 음성 인식을 사용합니다.")
             ]
         )
     ],

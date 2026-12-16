@@ -1,46 +1,65 @@
 import SwiftUI
 
-/// 일정 탭: 달력에서 날짜 선택 → 그날 일정 목록, 완료 체크
+/// 일정 탭: 달력에서 날짜 선택 → 그날 일정 목록, 완료 체크, 추가·수정
 struct ScheduleTabView: View {
     @EnvironmentObject var model: AppModel
     @State private var day = Date()
+    @State private var editing: Schedule?
 
     private var items: [Schedule] { model.items(on: day) }
 
     var body: some View {
-        TabScreen {
-            ScreenHeader(title: "일정", subtitle: Fmt.year.string(from: day))
+        ZStack(alignment: .bottomTrailing) {
+            TabScreen {
+                ScreenHeader(title: "일정", subtitle: Fmt.year.string(from: day))
 
-            DatePicker("날짜", selection: $day, displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .environment(\.locale, Locale(identifier: "ko_KR"))
-                .card()
-                .padding(.horizontal, 16)
+                DatePicker("날짜", selection: $day, displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .environment(\.locale, Locale(identifier: "ko_KR"))
+                    .card()
+                    .padding(.horizontal, 16)
 
-            HStack {
-                Text(Calendar.current.isDateInToday(day) ? "오늘 · \(Fmt.date.string(from: day))" : Fmt.date.string(from: day))
+                HStack {
+                    Text(Calendar.current.isDateInToday(day) ? "오늘 · \(Fmt.date.string(from: day))" : Fmt.date.string(from: day))
+                        .font(.headline)
+                    Spacer()
+                    if !items.isEmpty {
+                        Text("\(items.filter { $0.done }.count)/\(items.count) 완료").font(.caption).foregroundColor(.subText)
+                    }
+                    if !Calendar.current.isDateInToday(day) {
+                        Button("오늘") { day = Date() }.font(.subheadline)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 6)
+
+                if items.isEmpty {
+                    EmptyStateView(systemName: "calendar.badge.plus", title: "일정이 없어요",
+                                   message: "오른쪽 아래 ＋ 버튼을 눌러 이 날의 일정을 추가하세요")
+                } else {
+                    LazyVStack(spacing: 10) {
+                        ForEach(items) { s in
+                            ScheduleRow(item: s).onTapGesture { editing = s }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 72)
+                }
+            }
+
+            Button { model.openNewSchedule = true } label: {
+                Label("일정 추가", systemImage: "plus")
                     .font(.headline)
-                Spacer()
-                if !items.isEmpty {
-                    Text("\(items.filter { $0.done }.count)/\(items.count) 완료").font(.caption).foregroundColor(.subText)
-                }
-                if !Calendar.current.isDateInToday(day) {
-                    Button("오늘") { day = Date() }.font(.subheadline)
-                }
+                    .padding(.horizontal, 20).padding(.vertical, 14)
+                    .background(Color.brand)
+                    .foregroundColor(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 6)
-
-            if items.isEmpty {
-                EmptyStateView(systemName: "calendar.badge.checkmark", title: "일정이 없어요",
-                               message: "안드로이드 앱이나 비서에게 말해서 일정을 추가할 수 있어요")
-            } else {
-                LazyVStack(spacing: 10) {
-                    ForEach(items) { s in ScheduleRow(item: s) }
-                }
-                .padding(.horizontal, 16)
-            }
+            .padding(20)
         }
+        .sheet(item: $editing) { s in ScheduleEditView(existing: s, day: s.startAt) }
+        .sheet(isPresented: $model.openNewSchedule) { ScheduleEditView(existing: nil, day: day) }
     }
 }
 
@@ -68,7 +87,7 @@ struct ScheduleRow: View {
                     .strikethrough(item.done)
                     .foregroundColor(item.done ? .subText : .primary)
                     .lineLimit(1)
-                let meta = ([item.remindBeforeMin >= 0 ? "🔔 \(item.remindBeforeMin)분 전" : nil,
+                let meta = ([item.remindBeforeMin >= 0 ? "🔔 \(Reminders.label(item.remindBeforeMin))" : nil,
                              item.note.isEmpty ? nil : item.note] as [String?]).compactMap { $0 }.joined(separator: " · ")
                 if !meta.isEmpty {
                     Text(meta).font(.caption).foregroundColor(.subText).lineLimit(1)
@@ -84,6 +103,120 @@ struct ScheduleRow: View {
             }
             .buttonStyle(.plain)
         }
+        .contentShape(Rectangle())
         .card()
+    }
+}
+
+// MARK: - 일정 추가 / 수정
+
+struct ScheduleEditView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let existing: Schedule?
+
+    @State private var title: String
+    @State private var note: String
+    @State private var start: Date
+    @State private var remind: Int
+    @State private var saving = false
+    @State private var error: String?
+    @State private var askDelete = false
+    @StateObject private var speech = SpeechRecorder()
+
+    init(existing: Schedule?, day: Date) {
+        self.existing = existing
+        _title = State(initialValue: existing?.title ?? "")
+        _note = State(initialValue: existing?.note ?? "")
+        _remind = State(initialValue: existing?.remindBeforeMin ?? 10)
+        if let e = existing {
+            _start = State(initialValue: e.startAt)
+        } else {
+            // 기본: 고른 날짜의 다음 정시
+            let cal = Calendar.current
+            let nextHour = (cal.component(.hour, from: Date()) + 1) % 24
+            let d = cal.date(bySettingHour: nextHour, minute: 0, second: 0, of: day) ?? day
+            _start = State(initialValue: d)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack {
+                        TextField("일정 제목", text: $title)
+                        Button {
+                            if speech.listening { speech.stop() } else { Task { await speech.start(continuous: false) } }
+                        } label: {
+                            Image(systemName: speech.listening ? "stop.fill" : "mic.fill").foregroundColor(.brand)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if speech.listening {
+                        Text("듣는 중… \(speech.partial)").font(.footnote).foregroundColor(.brand)
+                    }
+                    if let e = speech.errorMessage { Text(e).font(.footnote).foregroundColor(.red) }
+                } footer: {
+                    Text("🎤 버튼을 누르고 말하면 제목이 입력돼요. 다 말한 뒤 ■ 버튼을 누르세요.")
+                }
+
+                Section {
+                    DatePicker("날짜와 시간", selection: $start)
+                        .environment(\.locale, Locale(identifier: "ko_KR"))
+                    Picker("알림", selection: $remind) {
+                        ForEach(Reminders.options, id: \.0) { opt in Text(opt.1).tag(opt.0) }
+                    }
+                }
+
+                Section("메모 (선택)") {
+                    TextEditor(text: $note).frame(minHeight: 100)
+                }
+
+                if let error { Text(error).foregroundColor(.red) }
+
+                if existing != nil {
+                    Section {
+                        ShareLink(item: shareText) { Label("공유 (카카오톡 등)", systemImage: "square.and.arrow.up") }
+                        Button(role: .destructive) { askDelete = true } label: { Label("일정 삭제", systemImage: "trash") }
+                    }
+                }
+            }
+            .navigationTitle(existing == nil ? "일정 추가" : "일정 수정")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? "저장 중…" : "저장") { Task { await save() } }.disabled(saving)
+                }
+            }
+            .alert("일정 삭제", isPresented: $askDelete) {
+                Button("삭제", role: .destructive) {
+                    if let e = existing { Task { await model.deleteSchedule(e); dismiss() } }
+                }
+                Button("취소", role: .cancel) {}
+            } message: {
+                Text("이 일정을 삭제할까요?")
+            }
+        }
+        .onAppear { speech.onFinal = { text in title = text } }
+        .onDisappear { speech.stop() }
+    }
+
+    private var shareText: String {
+        var t = "[일정] \(title)\n일시: \(Fmt.date.string(from: start)) \(Fmt.time.string(from: start))\n"
+        if !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { t += "메모: \(note)\n" }
+        return t + "\n말비서에서 보냄 · malbiseo.kr"
+    }
+
+    private func save() async {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { error = "제목을 입력해 주세요."; return }
+        saving = true
+        let item = Schedule(id: existing?.id ?? FirebaseREST.newId(), title: t,
+                            note: note.trimmingCharacters(in: .whitespacesAndNewlines), startAt: start,
+                            remindBeforeMin: remind, done: existing?.done ?? false)
+        if await model.saveSchedule(item) { dismiss() } else { error = model.errorMessage ?? "저장하지 못했어요." }
+        saving = false
     }
 }

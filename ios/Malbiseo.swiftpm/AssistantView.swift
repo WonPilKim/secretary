@@ -12,6 +12,7 @@ struct AssistantView: View {
     @EnvironmentObject var model: AppModel
     @Binding var tab: AppTab
     @State private var input = ""
+    @StateObject private var speech = SpeechRecorder()
 
     private let quickCommands = ["오늘 일정", "내일 일정", "회의 시작", "메모", "지금 몇 시야"]
 
@@ -60,7 +61,20 @@ struct AssistantView: View {
                 }
                 .padding(.horizontal, 16)
             }
+            .frame(maxWidth: 900)
             .padding(.bottom, 8)
+
+            if speech.listening || !speech.partial.isEmpty {
+                Text("듣는 중… \(speech.partial)")
+                    .font(.footnote).foregroundColor(.brand)
+                    .frame(maxWidth: 900, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.bottom, 6)
+            }
+            if let e = speech.errorMessage {
+                Text(e).font(.footnote).foregroundColor(.red)
+                    .frame(maxWidth: 900, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.bottom, 6)
+            }
 
             // 입력창
             HStack(spacing: 8) {
@@ -70,8 +84,13 @@ struct AssistantView: View {
                     .background(Color.cardBackground)
                     .clipShape(Capsule())
                     .overlay(Capsule().stroke(Color.cardBorder, lineWidth: 1))
-                Button { send(input) } label: {
-                    Image(systemName: input.trimmingCharacters(in: .whitespaces).isEmpty ? "mic.fill" : "arrow.up")
+                Button {
+                    if !input.trimmingCharacters(in: .whitespaces).isEmpty { send(input) }
+                    else if speech.listening { speech.stop() }
+                    else { Task { await speech.start(continuous: false) } }
+                } label: {
+                    Image(systemName: !input.trimmingCharacters(in: .whitespaces).isEmpty ? "arrow.up"
+                          : (speech.listening ? "stop.fill" : "mic.fill"))
                         .font(.system(size: 18, weight: .bold))
                         .foregroundColor(.white)
                         .frame(width: 46, height: 46)
@@ -86,6 +105,7 @@ struct AssistantView: View {
         .frame(maxWidth: .infinity)
         .background(Color.appBackground.ignoresSafeArea())
         .onAppear {
+            speech.onFinal = { text in send(text) }
             if model.chat.isEmpty {
                 model.chat.append(ChatMessage(text: greetingText(), fromUser: false))
             }
@@ -118,7 +138,7 @@ struct AssistantView: View {
     }
 
     private func greetingText() -> String {
-        let tail = "무엇을 도와드릴까요? 아래 버튼을 누르거나 부탁할 내용을 입력해 주세요."
+        let tail = "무엇을 도와드릴까요? 마이크를 누르고 편하게 말씀해 주세요."
         let n = model.userName
         return (n.isEmpty || n == "회원" || n.contains("@")) ? tail : "\(n)님, \(tail)"
     }
@@ -152,14 +172,17 @@ struct AssistantView: View {
         if cmd.contains("회의") {
             tab = .meetings
             if cmd.contains("시작") || cmd.contains("녹음") || cmd.contains("기록") {
-                return "회의 받아쓰기는 iPhone·iPad에 곧 추가돼요. 지금은 안드로이드 앱에서 기록한 회의록을 볼 수 있어요."
+                model.openRecorder = true
+                return "회의 기록을 시작할게요."
             }
             return "회의록 목록으로 이동할게요."
         }
 
         if cmd.contains("일정") || cmd.contains("스케줄") {
             if ["추가", "등록", "잡아", "넣어"].contains(where: { cmd.contains($0) }) {
-                return "말로 일정 추가하기는 iPhone·iPad에 곧 추가돼요. 지금은 안드로이드 앱의 비서에게 말해 주세요."
+                tab = .schedule
+                model.openNewSchedule = true
+                return "일정 추가 화면을 열게요. 제목과 시간을 정해 주세요."
             }
             let day: Date?
             if cmd.contains("오늘") { day = Date() }
