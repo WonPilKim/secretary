@@ -40,6 +40,8 @@ import androidx.core.content.ContextCompat
 class SpeechController(
     private val context: Context,
     private val continuous: Boolean,
+    /** 연속 모드지만 짧은 말(호출어 "말비서")을 바로 확정 — 회의처럼 길게 붙잡지 않는다 */
+    private val shortPhrases: Boolean = false,
 ) {
     /** 사용자가 듣기를 켜 둔 상태 (연속 모드에서 문장 사이 재시작 중에도 true) */
     var listening by mutableStateOf(false)
@@ -77,7 +79,7 @@ class SpeechController(
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-        if (continuous) {
+        if (continuous && !shortPhrases) {
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000L)
@@ -324,10 +326,11 @@ class SpeechController(
 @Composable
 fun rememberSpeechController(
     continuous: Boolean = false,
+    shortPhrases: Boolean = false,
     onFinal: (String) -> Unit,
 ): SpeechController {
     val context = LocalContext.current
-    val controller = remember { SpeechController(context, continuous) }
+    val controller = remember { SpeechController(context, continuous, shortPhrases) }
     SideEffect { controller.onFinal = onFinal }
     DisposableEffect(controller) { onDispose { controller.release() } }
     LaunchedEffect(controller.error) {

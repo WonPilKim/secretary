@@ -72,6 +72,10 @@ class MemoRepository(private val col: CollectionReference) {
 
     suspend fun get(id: Long): Memo? = from(col.document(id.toString()).get().await())
 
+    /** 전체 메모 (최근 등록 순) — 말로 묻기·지우기용 */
+    suspend fun list(): List<Memo> =
+        col.orderBy("createdAt", Query.Direction.DESCENDING).get().await().documents.mapNotNull(::from)
+
     fun insert(memo: Memo): Long {
         val id = if (memo.id == 0L) newId() else memo.id
         col.document(id.toString()).set(memo.toMap()).logFailure("메모 저장")

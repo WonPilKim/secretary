@@ -9,6 +9,7 @@ import com.malbiseo.ui.Routes
 import com.malbiseo.ui.common.endMillis
 import com.malbiseo.ui.common.formatTime
 import com.malbiseo.ui.common.startMillis
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -23,16 +24,73 @@ sealed interface CommandResult {
     data class Navigate(val route: String, val text: String) : CommandResult
 }
 
-/** 기존 Flask handle_command() 를 옮기고 확장한 것 */
+/** 기존 Flask handle_command() 를 옮기고 확장한 것 (iPhone AssistantView 와 같은 규칙) */
 class CommandHandler(private val data: UserData, context: Context) {
     private val appContext = context.applicationContext
 
     /** 일정 추가 대화 상태: 제목을 묻는 중이거나, 저장할지 확인하는 중 */
     private var askingTitleFor: LocalDateTime? = null
     private var pendingSchedule: Schedule? = null
+    /** "무엇을 메모할까요?" 다음 말을 메모로 저장 */
+    private var awaitingMemo = false
+    /** 말로 지우기: 몇 번째를 지울지 고르는 중 / 지울지 확인하는 중 */
+    private var pendingDelete: DeleteTarget? = null
 
-    suspend fun handle(input: String): CommandResult {
-        val cmd = input.trim()
+    private data class DeleteTarget(
+        val memo: Boolean,
+        val ids: List<Long>,
+        val labels: List<String>,
+        val choosing: Boolean,
+    )
+
+    /** 비서가 되물어서 대답을 기다리는 중인지 ("말비서" 없이 바로 듣는다) */
+    val expectsAnswer: Boolean
+        get() = askingTitleFor != null || pendingSchedule != null || awaitingMemo || pendingDelete != null
+
+    /** 지금 보여줄 빠른 답 버튼 (null 이면 기본 명령) */
+    val chips: List<String>?
+        get() {
+            pendingDelete?.let { d ->
+                return if (d.choosing) (1..minOf(d.ids.size, 6)).map { "${it}번" } + listOf("전체", "취소")
+                else listOf("네", "아니요")
+            }
+            return if (pendingSchedule != null) listOf("네", "아니요") else null
+        }
+
+    /**
+     * [saveIntent]: 말 끝에 "저장"이라고 한 경우. 일정은 확인 없이 바로 저장하고,
+     * 메모는 묻기·지우기로 보지 않고 저장으로 본다.
+     */
+    suspend fun handle(input: String, saveIntent: Boolean = false): CommandResult {
+        val r = handleInner(input.trim(), saveIntent)
+        // "… 저장"으로 끝난 일정 추가는 되묻지 않고 바로 저장
+        if (saveIntent) pendingSchedule?.let { p ->
+            pendingSchedule = null
+            return save(p)
+        }
+        return r
+    }
+
+    private suspend fun handleInner(cmd: String, saveIntent: Boolean): CommandResult {
+        // ── 말로 지우기 이어가기: "2번", "전체", "네" ──
+        pendingDelete?.let { d ->
+            pendingDelete = null
+            if (NO.containsMatchIn(cmd)) return CommandResult.Reply("지우지 않았어요.")
+            if (d.choosing) {
+                if (ALL.containsMatchIn(cmd)) return doDelete(d, d.ids.indices.toList())
+                val nums = pickNumbers(cmd).filter { it in 1..d.ids.size }
+                if (nums.isNotEmpty()) return doDelete(d, nums.map { it - 1 })
+                if (cmd.length <= 10) {
+                    pendingDelete = d
+                    return CommandResult.Reply("몇 번째인지 못 알아들었어요. \"1번\"처럼 번호를 말하거나 \"전체\", \"취소\"라고 말씀해 주세요.")
+                }
+            } else if (cmd.length <= 15 &&
+                (YES.containsMatchIn(cmd) || ALL.containsMatchIn(cmd) || Regex("^\\s*(지워|삭제)").containsMatchIn(cmd))
+            ) {
+                return doDelete(d, d.ids.indices.toList())
+            }
+            // 그 밖의 말은 새 명령으로 처리
+        }
 
         // ── 일정 추가 대화 이어가기 ──
         askingTitleFor?.let { at ->
@@ -40,6 +98,13 @@ class CommandHandler(private val data: UserData, context: Context) {
             if (NO.containsMatchIn(cmd)) return CommandResult.Reply("일정 추가를 취소했어요.")
             val title = cmd.trim().trimEnd('.', '!', '?').ifEmpty { "일정" }
             return confirm(Schedule(title = title, startAt = at.toMillis()), timeGuessed = false)
+        }
+        if (awaitingMemo) {
+            awaitingMemo = false
+            if (NO.containsMatchIn(cmd)) return CommandResult.Reply("메모를 취소했어요.")
+            // "무엇을 메모할까요?" 다음에 "메모 내용 알려줘"처럼 물으면 저장하지 않고 답한다
+            if (!saveIntent) memoQuery(cmd)?.let { return answerMemos(it) }
+            return saveMemo(cmd)
         }
         pendingSchedule?.let { p ->
             pendingSchedule = null
@@ -50,18 +115,22 @@ class CommandHandler(private val data: UserData, context: Context) {
             }
         }
 
-        // "메모" → 메모 화면, "메모 우유 사기" / "메모해줘 ..." → 바로 저장
-        if (cmd.startsWith("메모")) {
-            val content = cmd.removePrefix("메모")
-                .trimStart(' ', ':', ',')
-                .removePrefix("해줘").removePrefix("해 줘")
-                .trim()
-            return if (content.isEmpty()) {
-                CommandResult.Navigate(Routes.MEMOS, "메모 화면으로 이동할게요.")
-            } else {
-                data.memos.insert(Memo(text = content))
-                CommandResult.Reply("메모했어요: \"$content\"")
+        // ── 말로 지우기: "오늘 일정 삭제", "내일 3시 치과 일정 지워줘", "어제 메모 삭제" ──
+        if (!saveIntent) startDelete(cmd)?.let { return it }
+
+        // ── 메모 묻기: "메모 내용 알려줘", "최근 메모 읽어줘", "우유 들어간 메모 찾아줘" ──
+        if (!saveIntent) memoQuery(cmd)?.let { return answerMemos(it) }
+
+        // ── 메모: "메모 우유 사기" / "우유 사기 메모해 줘" → 바로 저장, "메모" → 무엇을 메모할지 묻기 ──
+        memoContent(cmd)?.let { content ->
+            if (content in listOf("화면", "목록", "보여 줘", "보여줘")) {
+                return CommandResult.Navigate(Routes.MEMOS, "메모 화면으로 이동할게요.")
             }
+            if (content.isEmpty()) {
+                awaitingMemo = true
+                return CommandResult.Reply("무엇을 메모할까요? 말씀해 주세요.")
+            }
+            return saveMemo(content)
         }
 
         // ── 일정 추가: "내일 오후 3시 치과 일정 추가" (메모 명령 다음, "회의 일정 추가"를 위해 회의보다 먼저) ──
@@ -107,6 +176,8 @@ class CommandHandler(private val data: UserData, context: Context) {
         return CommandResult.Reply(HELP)
     }
 
+    // ───────── 일정 추가 ─────────
+
     private fun startAdd(r: ScheduleParser.Result): CommandResult {
         val now = LocalDateTime.now()
         if (!r.hasWhen && r.title == null) {
@@ -138,31 +209,277 @@ class CommandHandler(private val data: UserData, context: Context) {
         return CommandResult.Reply("${describe(s.startAt.toLocalDateTime())}, \"${s.title}\"$guess$past\n이대로 일정에 추가할까요? \"네\" 또는 \"아니요\"로 답해 주세요.")
     }
 
-    private suspend fun save(p: Schedule): CommandResult {
+    private fun save(p: Schedule): CommandResult {
         val saved = p.copy(id = data.schedules.insert(p))
         ReminderScheduler.schedule(appContext, saved)
         val remind = if (saved.startAt - saved.remindBeforeMin * 60_000L > System.currentTimeMillis())
             " ${saved.remindBeforeMin}분 전에 알려 드릴게요." else ""
+        val eve = if (ReminderScheduler.dayBeforeEnabled(appContext) &&
+            saved.startAt.toLocalDateTime().toLocalDate().isAfter(LocalDate.now())
+        ) " 전날 아침 8시에도 알려 드려요." else ""
         return CommandResult.Reply(
-            "일정에 추가했어요.$remind\n일정 화면에서 휴대폰 캘린더에 넣거나 카카오톡으로 공유할 수 있어요."
+            "일정에 추가했어요.$remind$eve\n일정 화면에서 휴대폰 캘린더에 넣거나 카카오톡으로 공유할 수 있어요."
         )
     }
 
+    // ───────── 메모 ─────────
+
+    /** 메모 명령이면 내용(없으면 ""), 아니면 null */
+    private fun memoContent(cmd: String): String? {
+        val t = cmd.trim()
+        if (t.startsWith("메모")) {
+            return t.removePrefix("메모").trimStart(' ', ':', ',')
+                .replace(MEMO_FILLER, "")
+                .trim(' ', ':', ',', '.')
+        }
+        MEMO_SUFFIX.find(t)?.let { return it.groupValues[1].trim(' ', ',', '.') }
+        return null
+    }
+
+    private fun saveMemo(raw: String): CommandResult {
+        val content = raw.trim(' ', ',', '.')
+        if (content.isEmpty()) return CommandResult.Reply("메모할 내용을 듣지 못했어요.")
+        data.memos.insert(Memo(text = content))
+        return CommandResult.Reply("메모했어요: \"$content\"")
+    }
+
+    private data class MemoQuery(val keyword: String, val lastOnly: Boolean, val todayOnly: Boolean)
+
+    /** 끝이 묻는 말이면 메모 조회 */
+    private fun memoQuery(cmd: String): MemoQuery? {
+        val t = cmd.trim()
+        if ("메모" !in t) return null
+        val m = MEMO_ASK.find(t) ?: return null
+        var last = false
+        var today = false
+        val keep = mutableListOf<String>()
+        for (raw in t.substring(0, m.range.first).split(' ')) {
+            var w = raw.trim(',', '.', '?', '!', '"', '\'')
+            if ("마지막" in w || w.startsWith("가장")) last = true
+            if (w.startsWith("오늘")) today = true
+            if (w in MEMO_NOISE) continue
+            w = stripParticle(w, MEMO_NOISE)
+            if (w.isEmpty() || w in MEMO_NOISE || w.startsWith("메모")) continue
+            keep += w
+        }
+        return MemoQuery(keep.joinToString(" "), last, today)
+    }
+
+    private suspend fun answerMemos(q: MemoQuery): CommandResult {
+        var list = data.memos.list()
+        if (q.todayOnly) list = list.filter { it.createdAt.toLocalDateTime().toLocalDate() == LocalDate.now() }
+        if (q.keyword.isNotEmpty()) list = list.filter { has(it.text, q.keyword) }
+        val scope = if (q.todayOnly) "오늘 " else ""
+        if (list.isEmpty()) {
+            return CommandResult.Reply(
+                if (q.keyword.isEmpty()) "${scope}저장된 메모가 없어요." else "\"${q.keyword}\"이(가) 들어간 ${scope}메모가 없어요."
+            )
+        }
+        if (q.lastOnly) {
+            val m = list.first()
+            return CommandResult.Reply("가장 최근 메모예요. (${dateOf(m.createdAt)})\n${m.text}")
+        }
+        val shown = list.take(5)
+        val sb = StringBuilder(
+            if (q.keyword.isEmpty()) "${scope}메모가 ${list.size}개 있어요." else "\"${q.keyword}\" 메모가 ${list.size}개 있어요."
+        )
+        if (list.size > shown.size) sb.append(" 최근 ${shown.size}개를 알려 드릴게요.")
+        shown.forEach { sb.append("\n• ${it.text} (${dateOf(it.createdAt)})") }
+        return CommandResult.Reply(sb.toString())
+    }
+
+    // ───────── 말로 지우기 (일정은 그날 일정, 메모는 등록일 기준) ─────────
+
+    private suspend fun startDelete(cmd: String): CommandResult? {
+        if (!DELETE.containsMatchIn(cmd)) return null
+        val isMemo = "메모" in cmd
+        val isSchedule = listOf("일정", "스케줄", "약속", "미팅", "예약").any { it in cmd }
+        if (!isMemo && !isSchedule) return null
+        val all = ALL.containsMatchIn(cmd)
+        val r = ScheduleParser.parse(cmd)
+        val kw = deleteKeyword(r.title.orEmpty())
+        val today = LocalDate.now()
+
+        if (isMemo) {
+            // 메모는 등록한 날짜 기준. 날짜도 찾을 말도 없으면 오늘 등록한 메모
+            val last = "마지막" in cmd || "방금" in cmd
+            var day = memoDay(cmd, r.date)
+            if (day == null && kw.isEmpty() && !last) day = today
+            var list = data.memos.list()
+            if (day != null) list = list.filter { it.createdAt.toLocalDateTime().toLocalDate() == day }
+            if (kw.isNotEmpty()) list = list.filter { has(it.text, kw) }
+            list = if (last) list.take(1) else list.sortedBy { it.createdAt }
+            val labels = list.map { m ->
+                val text = if (m.text.length > 30) m.text.take(30) + "…" else m.text
+                val at = if (day == null) "${dateOf(m.createdAt)} ${formatTime(m.createdAt)}" else formatTime(m.createdAt)
+                "\"$text\" ($at)"
+            }
+            return offerDelete(true, list.map { it.id }, labels, day?.let { DAY_FMT.format(it) }.orEmpty(), all)
+        }
+
+        // 일정: 말한 날(없으면 오늘)의 일정. 시간·제목을 말하면 그것만
+        val day = r.date ?: today
+        var list = data.schedules.listBetween(day.startMillis(), day.endMillis()).sortedBy { it.startAt }
+        r.time?.let { t ->
+            list = list.filter {
+                val lt = it.startAt.toLocalDateTime().toLocalTime()
+                lt.hour == t.hour && (t.minute == 0 || lt.minute == t.minute)
+            }
+        }
+        var whenText = DAY_FMT.format(day)
+        if (kw.isNotEmpty()) {
+            list = list.filter { has(it.title, kw) }
+            // 날짜를 안 말했으면 앞으로의 일정에서 찾는다 ("치과 일정 취소해 줘")
+            if (list.isEmpty() && r.date == null) {
+                list = data.schedules.upcoming(today.startMillis())
+                    .filter { has(it.title, kw) }.sortedBy { it.startAt }
+                whenText = ""
+            }
+        }
+        val labels = list.map { s ->
+            (if (whenText.isEmpty()) "${dateOf(s.startAt)} " else "") + "${formatTime(s.startAt)} ${s.title}"
+        }
+        return offerDelete(false, list.map { it.id }, labels, whenText, all)
+    }
+
+    private fun offerDelete(memo: Boolean, ids: List<Long>, labels: List<String>, whenText: String, all: Boolean): CommandResult {
+        val noun = if (memo) "메모" else "일정"
+        val subj = if (memo) "메모가" else "일정이"
+        val obj = if (memo) "메모를" else "일정을"
+        val head = if (whenText.isEmpty()) "" else "$whenText "
+        if (ids.isEmpty()) {
+            return CommandResult.Reply(
+                if (whenText.isEmpty()) "지울 ${noun}를 찾지 못했어요." else "${whenText}에는 지울 $subj 없어요."
+            )
+        }
+        if (ids.size == 1) {
+            pendingDelete = DeleteTarget(memo, ids, labels, choosing = false)
+            return CommandResult.Reply("$head${labels[0]} $obj 지울까요?")
+        }
+        if (all) {
+            pendingDelete = DeleteTarget(memo, ids, labels, choosing = false)
+            return CommandResult.Reply("$head$noun ${ids.size}개를 모두 지울까요?")
+        }
+        pendingDelete = DeleteTarget(memo, ids, labels, choosing = true)
+        val sb = StringBuilder("$head$subj ${ids.size}개 있어요.")
+        labels.forEachIndexed { i, l -> sb.append("\n${i + 1}. $l") }
+        sb.append("\n몇 번째를 지울까요? 다 지우려면 \"전체\"라고 말씀해 주세요.")
+        return CommandResult.Reply(sb.toString())
+    }
+
+    private suspend fun doDelete(d: DeleteTarget, idx: List<Int>): CommandResult {
+        val ids = idx.map { d.ids[it] }
+        if (d.memo) {
+            val memos = data.memos.list().associateBy { it.id }
+            ids.forEach { id -> memos[id]?.let { data.memos.delete(it) } }
+        } else {
+            ids.forEach { id ->
+                data.schedules.get(id)?.let {
+                    data.schedules.delete(it)
+                    ReminderScheduler.cancel(appContext, it.id)
+                }
+            }
+        }
+        val noun = if (d.memo) "메모" else "일정"
+        return CommandResult.Reply(
+            if (ids.size == 1) "${d.labels[idx[0]]} ${if (d.memo) "메모를" else "일정을"} 지웠어요."
+            else "$noun ${ids.size}개를 지웠어요."
+        )
+    }
+
+    /** 메모 등록일: "어제", "그저께", "12월 3일", "월요일"(지난) — 말하지 않으면 null */
+    private fun memoDay(cmd: String, parsed: LocalDate?): LocalDate? {
+        val today = LocalDate.now()
+        if ("그저께" in cmd || "그제" in cmd) return today.minusDays(2)
+        if ("어제" in cmd) return today.minusDays(1)
+        var d = parsed ?: return null
+        if (d.isAfter(today)) {   // 메모는 지난 날짜로 본다
+            d = when {
+                "요일" in cmd -> d.minusDays(7)
+                "월" in cmd -> d.minusYears(1)
+                else -> d.minusMonths(1)
+            }
+        }
+        return d
+    }
+
+    /** 지울 대상을 찾을 말 ("치과 일정 지워줘" → "치과") */
+    private fun deleteKeyword(raw: String): String =
+        raw.split(' ').mapNotNull { part ->
+            var w = part.trim(',', '.', '?', '!', '"', '\'')
+            if (w in DELETE_NOISE) return@mapNotNull null
+            w = stripParticle(w, DELETE_NOISE)
+            if (w.isEmpty() || w in DELETE_NOISE || DELETE.containsMatchIn(w)) null else w
+        }.joinToString(" ")
+
+    /** "2번", "두 번째", "1번 3번" → [2], [1, 3] */
+    private fun pickNumbers(text: String): List<Int> {
+        val out = LinkedHashSet<Int>()
+        ORDINAL.findAll(text).forEach { m ->
+            val w = m.groupValues[1]
+            (w.toIntOrNull() ?: ORD_MAP[w])?.let { out += it }
+        }
+        if (out.isEmpty()) Regex("\\d{1,2}").findAll(text).forEach { out += it.value.toInt() }
+        if (out.isEmpty()) {
+            val w = text.trim(' ', '.', '!', '?', '요')
+            mapOf("하나" to 1, "둘" to 2, "셋" to 3, "넷" to 4, "다섯" to 5)[w]?.let { out += it }
+        }
+        return out.toList()
+    }
+
+    // ───────── 도우미 ─────────
+
+    /** 조사 떼기: "우유가" → "우유". "포도", "회의"처럼 원래 그렇게 끝나는 짧은 낱말은 그대로 둔다 */
+    private fun stripParticle(w: String, noise: Set<String>): String {
+        for (p in PARTICLES) if (w.endsWith(p)) {
+            val base = w.dropLast(p.length)
+            if (base in noise || base.startsWith("메모") || base.length >= 2) return base
+        }
+        return w
+    }
+
+    private fun has(text: String, kw: String) =
+        text.replace(" ", "").contains(kw.replace(" ", ""), ignoreCase = true)
+
+    private fun dateOf(ms: Long) = DAY_FMT.format(ms.toLocalDateTime())
     private fun describe(at: LocalDateTime): String = at.format(DESCRIBE_FMT)
     private fun LocalDateTime.toMillis() = atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     private fun Long.toLocalDateTime() =
-        LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(this), ZoneId.systemDefault())
+        LocalDateTime.ofInstant(Instant.ofEpochMilli(this), ZoneId.systemDefault())
 
     companion object {
         private val YES = Regex("^\\s*(네|넵|예|응|어|그래|좋아|맞아|오케이|ok|okay|저장|추가|확인|ㅇㅇ|ㅇㅋ)(?=$|\\s|[.!~,]|요|해|야|지)", RegexOption.IGNORE_CASE)
         private val NO = Regex("^\\s*(아니|아뇨|노|취소|됐어|안\\s*해|하지\\s*마|ㄴㄴ)(?=$|\\s|[.!~,]|요|야|오|해)")
         private val DESCRIBE_FMT = DateTimeFormatter.ofPattern("M월 d일 (E) a h:mm", Locale.KOREA)
+        private val DAY_FMT = DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREA)
 
-        const val HELP = "아직 이해하지 못했어요. 이렇게 말해 보세요:\n" +
-            "• \"메모 내일 우유 사기\"\n" +
-            "• \"내일 오후 3시 치과 일정 추가\"\n" +
-            "• \"회의 시작\"\n" +
-            "• \"오늘 일정\" / \"내일 일정\"\n" +
-            "• \"지금 몇 시야\""
+        private val DELETE = Regex("(삭제|지워|지우|없애|빼\\s*줘|취소\\s*해)")
+        private val ALL = Regex("(전체|전부|모두|몽땅|^\\s*다(?=$|\\s|[.!요])|다\\s*(지워|지우|삭제))")
+        private val ORDINAL = Regex("(\\d{1,2}|첫|한|하나|두|둘|세|셋|네|넷|다섯|여섯|일곱|여덟|아홉|열|일|이|삼|사|오|육|칠|팔|구|십)\\s*(?:번\\s*째|번째|번|째)")
+        private val ORD_MAP = mapOf(
+            "첫" to 1, "한" to 1, "하나" to 1, "일" to 1, "두" to 2, "둘" to 2, "이" to 2, "세" to 3, "셋" to 3, "삼" to 3,
+            "네" to 4, "넷" to 4, "사" to 4, "다섯" to 5, "오" to 5, "여섯" to 6, "육" to 6, "일곱" to 7, "칠" to 7,
+            "여덟" to 8, "팔" to 8, "아홉" to 9, "구" to 9, "열" to 10, "십" to 10,
+        )
+        private val DELETE_NOISE = setOf(
+            "삭제", "삭제해", "삭제해줘", "삭제하기", "지워", "지워줘", "지우기", "지워요", "없애", "없애줘",
+            "빼줘", "취소", "취소해", "취소해줘", "해줘", "줘", "좀", "일정", "스케줄", "약속", "메모", "전체", "전부", "모두", "다", "마지막",
+            "방금", "어제", "그제", "그저께", "등록한", "저장한", "쓴", "적은", "거", "것", "있는", "들어간", "관련", "관련된",
+        )
+
+        private val MEMO_FILLER = Regex("^(?:\\s*(?:저장|해\\s*줘|해|좀|남겨\\s*줘|해\\s*두기|하기)(?=$|[\\s,:.])[\\s,:.]*)+")
+        private val MEMO_SUFFIX = Regex("^(.+?)\\s*(?:이?라고\\s*)?메모(?:\\s*(?:좀|해\\s*줘|해|저장|남겨\\s*줘|해\\s*둬|하기))*\\s*[.!]?$")
+        private val MEMO_ASK = Regex("\\s*(알려\\s*줘|알려\\s*줄래|알려\\s*주세요|알려|보여\\s*줘|보여\\s*주세요|보여|읽어\\s*줘|읽어\\s*주세요|읽어|말해\\s*줘|들려\\s*줘|뭐\\s*였지|뭐\\s*였어|뭐\\s*야|뭐가\\s*있어|뭐\\s*있어|뭐|있어|있나|있니|확인\\s*해\\s*줘|확인해|확인|몇\\s*개야|몇\\s*개\\s*있어|몇\\s*개|찾아\\s*줘|찾아|검색\\s*해\\s*줘|검색)\\s*[?.!~]*\\s*$")
+        private val MEMO_NOISE = setOf(
+            "메모", "메모들", "메모장", "내용", "목록", "전부", "다", "모두", "좀", "최근", "최근에", "요즘",
+            "마지막", "마지막으로", "지금까지", "저장한", "저장된", "저장했던", "쓴", "적은", "남긴", "내가", "어떤", "무슨", "뭐",
+            "들어간", "있는", "관련", "관련된", "했던", "오늘", "오늘의", "가장", "제일", "한", "그", "거", "것", "는지", "인지", "다시",
+        )
+        private val PARTICLES = listOf("에서", "중에", "에는", "이랑", "랑", "을", "를", "은", "는", "이", "가", "에", "의", "도", "만", "들")
+
+        const val HELP = "잘 못 알아들었어요. 다시 말씀해 주세요.\n예: \"메모 우유 사기\", \"내일 3시 치과 일정 추가\", \"오늘 일정\""
+
+        /** 말 끝의 마침말 "저장" ("저장해", "저장해 줘" 포함) */
+        val SAVE_WORD = Regex("\\s*저장(\\s*해(\\s*줘)?|하기|해요)?\\s*[.!?。]*\\s*$")
     }
 }

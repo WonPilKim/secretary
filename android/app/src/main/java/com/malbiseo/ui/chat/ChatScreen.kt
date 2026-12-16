@@ -45,6 +45,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,11 +58,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import android.Manifest
+import android.view.HapticFeedbackConstants
+import android.content.pm.PackageManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.malbiseo.app
+import com.malbiseo.speech.BeepMuter
+import com.malbiseo.speech.SpeechController
+import com.malbiseo.speech.WakeWord
 import com.malbiseo.speech.rememberSpeechController
 import com.malbiseo.speech.rememberWithMicPermission
 import com.malbiseo.ui.Routes
@@ -72,6 +84,7 @@ import com.malbiseo.ui.common.endMillis
 import com.malbiseo.ui.common.formatDate
 import com.malbiseo.ui.common.formatTime
 import com.malbiseo.ui.common.startMillis
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
@@ -98,28 +111,140 @@ fun ChatScreen(onNavigate: (String) -> Unit) {
 
     val speakReplies by remember { app.settings.speakReplies }.collectAsState(initial = true)
     val speakTyped by remember { app.settings.speakTyped }.collectAsState(initial = false)
+    val wakeEnabled by remember { app.settings.wakeWord }.collectAsState(initial = false)
 
-    /** [byVoice]: 마이크로 말한 명령인지. 설정에 따라 답변을 소리로 읽어준다 */
+    /** 명령을 처리하고 답을 읽는 중 (이때는 호출어를 듣지 않는다) */
+    var busy by remember { mutableStateOf(false) }
+    val muter = remember { BeepMuter(context) }
+    val view = LocalView.current
+    lateinit var speech: SpeechController
+    lateinit var wake: SpeechController
+
+    /** 마이크 한 번 듣기 (호출어 듣기는 먼저 끈다 — 마이크는 하나만 쓸 수 있다) */
+    fun listenOnce() {
+        wake.release()
+        muter.unmute()
+        app.speaker.stop()
+        speech.start()
+    }
+
+    /**
+     * [byVoice]: 마이크로 말한 명령인지. 설정에 따라 답변을 소리로 읽어준다.
+     * 말 끝에 "저장"이라고 하면 마침말로 보고 떼어 낸 뒤, 일정은 되묻지 않고 바로 저장한다.
+     */
     fun send(raw: String, byVoice: Boolean = false) {
-        val text = raw.trim()
+        var text = raw.trim()
         if (text.isEmpty()) return
+        var saveIntent = false
+        if (byVoice) {
+            // 듣는 중에 다시 "말비서 …"라고 해도 호출어는 떼고 처리
+            WakeWord.commandAfter(text, user.name)?.takeIf { it.isNotEmpty() }?.let { text = it }
+            val stripped = text.replace(CommandHandler.SAVE_WORD, "").trim()
+            if (stripped.isNotEmpty() && stripped != text) { text = stripped; saveIntent = true }
+        }
         messages.add(ChatMessage(text, fromUser = true))
         input = ""
+        busy = true
         scope.launch {
-            val r = handler.handle(text)
+            val r = try {
+                handler.handle(text, saveIntent)
+            } catch (e: Exception) {
+                CommandResult.Reply("처리하지 못했어요. 잠시 후 다시 해 주세요.")
+            }
             val reply = when (r) {
                 is CommandResult.Reply -> r.text
                 is CommandResult.Navigate -> r.text
             }
             messages.add(ChatMessage(reply, fromUser = false))
-            if (speakReplies && (byVoice || speakTyped)) app.speaker.speak(reply)
-            if (r is CommandResult.Navigate) onNavigate(r.route)
+            if (r is CommandResult.Navigate) {
+                busy = false
+                if (speakReplies && (byVoice || speakTyped)) { muter.unmute(); app.speaker.speak(reply) }
+                onNavigate(r.route)
+                return@launch
+            }
+            // 비서가 되물었으면("몇 번째를 지울까요?", "무엇을 메모할까요?") "말비서" 없이 바로 대답을 듣는다
+            val done: () -> Unit = {
+                scope.launch {
+                    if (byVoice && handler.expectsAnswer) {
+                        delay(250)
+                        listenOnce()
+                    }
+                    busy = false
+                }
+            }
+            if (speakReplies && (byVoice || speakTyped)) {
+                muter.unmute()
+                app.speaker.speak(reply, then = done)
+            } else done()
         }
     }
 
-    val speech = rememberSpeechController { send(it, byVoice = true) }
+    speech = rememberSpeechController { send(it, byVoice = true) }
     // 읽어주는 소리를 마이크가 받아 적지 않도록 듣기 전에 멈춘다
-    val startMic = rememberWithMicPermission { app.speaker.stop(); speech.start() }
+    val startMic = rememberWithMicPermission { listenOnce() }
+
+    // ── 호출어 "말비서" ──
+    wake = rememberSpeechController(continuous = true, shortPhrases = true) { heard ->
+        val cmd = WakeWord.commandAfter(heard, user.name) ?: return@rememberSpeechController
+        if (busy) return@rememberSpeechController
+        busy = true
+        scope.launch {
+            wake.release()
+            muter.unmute()
+            if (cmd.length >= 2) {
+                // "말비서 내일 일정 알려줘"처럼 한 번에 말하면 바로 처리
+                busy = false
+                send(cmd, byVoice = true)
+            } else {
+                // 부르기만 하면 "네, ○○님" 하고 명령을 듣는다
+                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                app.speaker.speak(WakeWord.yesText(user.name)) {
+                    scope.launch {
+                        delay(200)
+                        listenOnce()
+                        busy = false
+                    }
+                }
+            }
+        }
+    }
+
+    // 말 끝이 "저장"이면 조금 기다렸다가(이어 말하는지 확인) 바로 마친다
+    LaunchedEffect(speech.partial) {
+        val p = speech.partial
+        if (speech.listening && CommandHandler.SAVE_WORD.containsMatchIn(p) &&
+            p.replace(CommandHandler.SAVE_WORD, "").isNotBlank()
+        ) {
+            delay(600)
+            if (speech.listening && speech.partial == p) speech.stop()
+        }
+    }
+
+    // 화면이 켜져 있고(앞에 보이고) 마이크 권한이 있을 때만 호출어를 듣는다
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifeState by lifecycle.currentStateAsState()
+    val micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+        PackageManager.PERMISSION_GRANTED
+    val askMic = rememberWithMicPermission { }
+    LaunchedEffect(wakeEnabled) { if (wakeEnabled && !micGranted) askMic() }
+
+    val wakeOn = wakeEnabled && micGranted && lifeState.isAtLeast(Lifecycle.State.RESUMED)
+    val waiting = wakeOn && !busy && !speech.listening && !speech.finalizing && !app.speaker.speaking
+    LaunchedEffect(waiting) {
+        if (waiting) {
+            delay(400)
+            muter.mute()
+            wake.start()
+        } else {
+            wake.release()
+            muter.unmute()
+        }
+    }
+    // 호출어를 기다리는 동안 화면이 꺼지지 않게
+    DisposableEffect(wakeOn) {
+        view.keepScreenOn = wakeOn
+        onDispose { view.keepScreenOn = false; muter.unmute() }
+    }
 
     // 첫 인사말: "원앤님, 무엇을 도와드릴까요?"
     // 가입 직후엔 이름이 조금 늦게 들어오므로, 이름이 바뀌면 아직 대화가 없는 인사말도 새 이름으로 바꾼다.
@@ -186,7 +311,7 @@ fun ChatScreen(onNavigate: (String) -> Unit) {
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            quickCommands.forEach { cmd ->
+            (handler.chips ?: quickCommands).forEach { cmd ->
                 Surface(
                     onClick = { send(cmd) },
                     shape = RoundedCornerShape(50),
@@ -203,6 +328,7 @@ fun ChatScreen(onNavigate: (String) -> Unit) {
         }
 
         if (speech.listening) ListeningPill(speech.partial)
+        else if (waiting && wake.listening) WakeHint()
 
         // 입력창: 글자가 있으면 보내기, 없으면 마이크
         Row(
@@ -254,6 +380,17 @@ private fun greeting(): String = when (LocalTime.now().hour) {
     in 11..16 -> "좋은 오후예요"
     in 17..21 -> "편안한 저녁이에요"
     else -> "오늘도 수고했어요"
+}
+
+/** 호출어를 기다리는 중 표시 */
+@Composable
+private fun WakeHint() {
+    Text(
+        "\"말비서\"라고 부르면 대답해요",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 8.dp),
+    )
 }
 
 @Composable

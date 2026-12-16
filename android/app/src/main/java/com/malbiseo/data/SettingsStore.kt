@@ -19,6 +19,7 @@ class SettingsStore(private val context: Context) {
     private val keyLastLogin = stringPreferencesKey("last_login_id")
     private val keySpeak = booleanPreferencesKey("speak_replies")
     private val keySpeakTyped = booleanPreferencesKey("speak_typed")
+    private val keyWake = booleanPreferencesKey("wake_word")
 
     /** 앱을 다시 켜도 로그인을 유지할지 (기본: 유지) */
     val autoLogin: Flow<Boolean> = context.dataStore.data.map { it[keyAutoLogin] ?: true }
@@ -31,6 +32,10 @@ class SettingsStore(private val context: Context) {
 
     /** 글자로 입력했을 때도 읽어줄지 (기본: 끔, 음성으로 물었을 때만 읽음) */
     val speakTyped: Flow<Boolean> = context.dataStore.data.map { it[keySpeakTyped] ?: false }
+
+    /** 비서 화면을 켜 두면 "말비서"라는 부름을 기다릴지 (기본: 끔) */
+    val wakeWord: Flow<Boolean> = context.dataStore.data.map { it[keyWake] ?: false }
+    suspend fun setWakeWord(on: Boolean) = context.dataStore.edit { it[keyWake] = on }
 
     suspend fun setSpeakReplies(on: Boolean) = context.dataStore.edit { it[keySpeak] = on }
     suspend fun setSpeakTyped(on: Boolean) = context.dataStore.edit { it[keySpeakTyped] = on }

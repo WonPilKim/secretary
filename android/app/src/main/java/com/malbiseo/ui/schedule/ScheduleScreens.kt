@@ -60,6 +60,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import com.malbiseo.ui.chat.CommandHandler
+import com.malbiseo.ui.chat.ScheduleParser
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -478,11 +481,64 @@ fun ScheduleEditScreen(id: Long, initialEpochDay: Long, onDone: () -> Unit) {
         loaded = true
     }
 
-    val speech = rememberSpeechController { heard -> title = heard }
-    val startMic = rememberWithMicPermission { speech.start() }
-
     val date = LocalDate.ofEpochDay(epochDay)
     val time = LocalTime.of(minuteOfDay / 60, minuteOfDay % 60)
+
+    fun save() {
+        val t = title.trim()
+        if (t.isEmpty()) {
+            error = "제목을 입력해 주세요."
+            return
+        }
+        val d = LocalDate.ofEpochDay(epochDay)
+        val tm = LocalTime.of(minuteOfDay / 60, minuteOfDay % 60)
+        val startAt = LocalDateTime.of(d, tm).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        scope.launch {
+            val o = original
+            val saved = if (o == null) {
+                val s = Schedule(title = t, note = note.trim(), startAt = startAt, remindBeforeMin = remind)
+                s.copy(id = dao.insert(s))
+            } else {
+                o.copy(title = t, note = note.trim(), startAt = startAt, remindBeforeMin = remind)
+                    .also { dao.update(it) }
+            }
+            ReminderScheduler.schedule(context, saved)
+            onDone()
+        }
+    }
+
+    /** 말한 내용에서 날짜·시간·제목을 나눠 넣는다. 끝에 "저장"이라고 하면 바로 저장 */
+    var voiceNote by remember { mutableStateOf<String?>(null) }
+    fun applyVoice(heard: String) {
+        var text = heard.trim()
+        val saveWord = CommandHandler.SAVE_WORD.containsMatchIn(text)
+        if (saveWord) text = text.replace(CommandHandler.SAVE_WORD, "").trim()
+        if (text.isNotEmpty()) {
+            val r = ScheduleParser.parse(text)
+            r.date?.let { epochDay = it.toEpochDay() }
+            r.time?.let { minuteOfDay = it.hour * 60 + it.minute }
+            val t = r.title?.trim().orEmpty()
+            if (t.isNotEmpty()) { title = t; error = null } else if (!r.hasWhen) title = text
+            val parts = listOfNotNull(
+                r.date?.let { formatDate(it) },
+                r.time?.let { formatTime(LocalDateTime.of(LocalDate.now(), it).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()) },
+                t.ifEmpty { null }?.let { "\"$it\"" },
+            )
+            voiceNote = if (r.hasWhen) "말씀하신 대로 넣었어요: " + parts.joinToString(" · ") else null
+        }
+        if (saveWord) save()
+    }
+
+    val speech = rememberSpeechController { heard -> applyVoice(heard) }
+    val startMic = rememberWithMicPermission { speech.start() }
+    // 말 끝이 "저장"이면 조금 기다렸다가 바로 마친다
+    LaunchedEffect(speech.partial) {
+        val p = speech.partial
+        if (speech.listening && CommandHandler.SAVE_WORD.containsMatchIn(p)) {
+            delay(600)
+            if (speech.listening && speech.partial == p) speech.stop()
+        }
+    }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenHeader(if (isNew) "일정 추가" else "일정 수정", onBack = onDone) {
@@ -522,6 +578,12 @@ fun ScheduleEditScreen(id: Long, initialEpochDay: Long, onDone: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
             if (speech.listening) Text("듣는 중… ${speech.partial}", color = MaterialTheme.colorScheme.primary)
+            else voiceNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+            if (isNew && !speech.listening && title.isEmpty()) Text(
+                "🎤 \"내일 오후 3시 치과 저장\"처럼 말하면 날짜·시간·제목이 한 번에 들어가요.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
@@ -565,27 +627,7 @@ fun ScheduleEditScreen(id: Long, initialEpochDay: Long, onDone: () -> Unit) {
             )
 
             Button(
-                onClick = {
-                    val t = title.trim()
-                    if (t.isEmpty()) {
-                        error = "제목을 입력해 주세요."
-                        return@Button
-                    }
-                    val startAt = LocalDateTime.of(date, time)
-                        .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    scope.launch {
-                        val o = original
-                        val saved = if (o == null) {
-                            val s = Schedule(title = t, note = note.trim(), startAt = startAt, remindBeforeMin = remind)
-                            s.copy(id = dao.insert(s))
-                        } else {
-                            o.copy(title = t, note = note.trim(), startAt = startAt, remindBeforeMin = remind)
-                                .also { dao.update(it) }
-                        }
-                        ReminderScheduler.schedule(context, saved)
-                        onDone()
-                    }
-                },
+                onClick = { save() },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("저장") }
 

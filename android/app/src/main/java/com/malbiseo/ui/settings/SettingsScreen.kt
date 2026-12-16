@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import com.malbiseo.reminder.ReminderScheduler
+import com.malbiseo.speech.rememberWithMicPermission
 import com.malbiseo.ui.auth.LocalUserData
 import com.malbiseo.ui.common.ConfirmDialog
 import com.malbiseo.ui.common.AppCard
@@ -86,6 +87,9 @@ fun SettingsScreen() {
     val speaker = context.app().speaker
     val speakReplies by remember { settings.speakReplies }.collectAsState(initial = true)
     val speakTyped by remember { settings.speakTyped }.collectAsState(initial = false)
+    val wakeWord by remember { settings.wakeWord }.collectAsState(initial = false)
+    var dayBefore by remember { mutableStateOf(ReminderScheduler.dayBeforeEnabled(context)) }
+    val enableWake = rememberWithMicPermission { scope.launch { settings.setWakeWord(true) } }
     var showEmailDialog by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -147,6 +151,30 @@ fun SettingsScreen() {
                     "사용 가능 (한국어, ko-KR)"
                 else
                     "사용 불가 — Google 앱 또는 음성 인식 서비스를 설치/업데이트해 주세요.",
+            )
+            SwitchRow(
+                title = "\"말비서\"라고 부르면 대답하기",
+                desc = "대화 화면을 켜 두면 \"말비서\"라고 불렀을 때 \"네, ${user.name}님\" 하고 명령을 들어요. " +
+                    "\"말비서, 내일 일정 알려줘\"처럼 한 번에 말해도 돼요. 기다리는 동안 화면이 켜져 있고, 음악·알림 소리가 잠시 꺼져요.",
+                checked = wakeWord,
+                onChange = { on -> if (on) enableWake() else scope.launch { settings.setWakeWord(false) } },
+            )
+
+            HorizontalDivider()
+
+            Text("일정 알림", style = MaterialTheme.typography.titleMedium)
+            SwitchRow(
+                title = "전날 아침 8시에도 알려주기",
+                desc = "일정마다 정한 시간 전 알림에 더해, 하루 전 아침 8시에 내일 일정을 알려 드려요.",
+                checked = dayBefore,
+                onChange = { on ->
+                    dayBefore = on
+                    ReminderScheduler.setDayBeforeEnabled(context, on)
+                    scope.launch {
+                        runCatching { data.schedules.upcoming(System.currentTimeMillis()) }
+                            .getOrNull()?.let { ReminderScheduler.rescheduleAll(context, it) }
+                    }
+                },
             )
 
             HorizontalDivider()
