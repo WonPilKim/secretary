@@ -95,7 +95,16 @@ final class WakeListener: ObservableObject {
     /// "말비서"를 알아들으면 "네" 하고 대답한다 (마이크를 끄지 않고 그대로 재생)
     private let voice = AVSpeechSynthesizer()
     /// 마이크에 다시 들어온 "네"는 명령에서 뺀다
-    private static let echoYes = "^\\s*(네[\\s,.!?~]*)?(대표\\s*님[\\s,.!?~]*)?"
+    /// 부를 이름 ("김원필" → "네, 김원필님"). 비어 있으면 "네, 대표님"
+    var callName = "" {
+        didSet {
+            // 이름 글자 사이에 띄어쓰기가 들어가도("김 원필 님") 빼도록
+            let n = callName.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "\\s*")
+            let names = n.isEmpty ? "대표" : "대표|\(n)"
+            echoYes = "^\\s*(네[\\s,.!?~]*)?((\(names))\\s*님[\\s,.!?~]*)?"
+        }
+    }
+    private var echoYes = "^\\s*(네[\\s,.!?~]*)?(대표\\s*님[\\s,.!?~]*)?"
 
     var isActive: Bool { mode != .off }
 
@@ -188,7 +197,7 @@ final class WakeListener: ObservableObject {
         if mode == .waiting, let r = t.range(of: Self.wakeWord, options: [.regularExpression, .backwards]) {
             mode = .command
             heard = String(t[r.upperBound...])
-                .replacingOccurrences(of: Self.echoYes, with: "", options: .regularExpression)
+                .replacingOccurrences(of: echoYes, with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             sayYes()
             onWake()
@@ -200,7 +209,7 @@ final class WakeListener: ObservableObject {
             } else if followUp {
                 now = t   // 되물은 대답은 "말비서" 없이 말한다
             }
-            if !followUp { now = now?.replacingOccurrences(of: Self.echoYes, with: "", options: .regularExpression) }
+            if !followUp { now = now?.replacingOccurrences(of: echoYes, with: "", options: .regularExpression) }
             if let n = now?.trimmingCharacters(in: .whitespacesAndNewlines), n != heard {
                 heard = n
                 armSilence(firstWait: heard.isEmpty)
@@ -244,7 +253,7 @@ final class WakeListener: ObservableObject {
     }
 
     private func sayYes() {
-        let u = AVSpeechUtterance(string: "네, 대표님")
+        let u = AVSpeechUtterance(string: callName.isEmpty ? "네, 대표님" : "네, \(callName)님")
         u.voice = AVSpeechSynthesisVoice(language: "ko-KR")
         u.rate = AVSpeechUtteranceDefaultSpeechRate
         u.volume = 1.0

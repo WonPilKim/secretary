@@ -165,6 +165,7 @@ struct AssistantView: View {
                 else { send(text, byVoice: true, autoSave: true) }
             }
             wake.onWake = { haptic() }
+            wake.callName = callName
             wake.onCommand = { text, autoSave in
                 if text.isEmpty { resumeWake(); return }
                 send(text, byVoice: true, autoSave: autoSave)
@@ -186,6 +187,7 @@ struct AssistantView: View {
         }
         .onReceive(wakeTick) { _ in resumeWake() }
         .onChange(of: model.userName) { _ in
+            wake.callName = callName
             // 이름이 늦게 들어오면 대화가 없는 인사말만 새 이름으로 바꾼다 (안드로이드와 같은 동작)
             if model.chat.count == 1, model.chat.first?.fromUser == false {
                 model.chat = [ChatMessage(text: greetingText(), fromUser: false)]
@@ -210,6 +212,12 @@ struct AssistantView: View {
             .card(.brandContainer)
         }
         .buttonStyle(.plain)
+    }
+
+    /// 호출 대답에 쓸 이름 (이메일·"회원"처럼 이름이 아닌 값은 빼고)
+    private var callName: String {
+        let n = model.userName.trimmingCharacters(in: .whitespaces)
+        return (n.isEmpty || n == "회원" || n.contains("@")) ? "" : n
     }
 
     private func greetingText() -> String {
