@@ -95,7 +95,7 @@ final class WakeListener: ObservableObject {
     /// "말비서"를 알아들으면 "네" 하고 대답한다 (마이크를 끄지 않고 그대로 재생)
     private let voice = AVSpeechSynthesizer()
     /// 마이크에 다시 들어온 "네"는 명령에서 뺀다
-    private static let echoYes = "^\\s*네[\\s,.!?~]*"
+    private static let echoYes = "^\\s*(네[\\s,.!?~]*)?(대표\\s*님[\\s,.!?~]*)?"
 
     var isActive: Bool { mode != .off }
 
@@ -115,8 +115,9 @@ final class WakeListener: ObservableObject {
         do {
             let audio = AVAudioSession.sharedInstance()
             // 재생도 되게 해서 "말비서"를 알아들으면 짧은 소리로 알려 준다
-            try audio.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .duckOthers, .allowBluetooth])
+            try audio.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .duckOthers, .allowBluetooth])
             try audio.setActive(true, options: .notifyOthersOnDeactivation)
+            try? audio.overrideOutputAudioPort(.speaker)   // "네, 대표님"이 작게 들리지 않도록 큰 스피커로
             engine = AVAudioEngine()   // 음성 답변(재생) 뒤에도 마이크가 잘 열리도록 새로 만든다
             let input = engine.inputNode
             input.removeTap(onBus: 0)
@@ -243,9 +244,10 @@ final class WakeListener: ObservableObject {
     }
 
     private func sayYes() {
-        let u = AVSpeechUtterance(string: "네")
+        let u = AVSpeechUtterance(string: "네, 대표님")
         u.voice = AVSpeechSynthesisVoice(language: "ko-KR")
         u.rate = AVSpeechUtteranceDefaultSpeechRate
+        u.volume = 1.0
         if voice.isSpeaking { voice.stopSpeaking(at: .immediate) }
         voice.speak(u)
     }
