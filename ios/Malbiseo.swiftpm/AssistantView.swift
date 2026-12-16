@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Combine
 
 struct ChatMessage: Identifiable, Equatable {
     let id = UUID()
@@ -25,6 +26,12 @@ struct AssistantView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// 명령을 처리하는 중 (이때는 호출 듣기를 다시 켜지 않는다)
     @State private var busy = false
+    /// 마이크 버튼으로 받아쓰는 중 (호출 듣기와 마이크가 겹치지 않게)
+    @State private var manualMic = false
+    /// "무엇을 메모할까요?" 다음 말을 메모로 저장
+    @State private var awaitingMemo = false
+    /// 혹시 다시 켜지지 못한 경우를 위한 확인 (3초마다)
+    private let wakeTick = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
 
     private let quickCommands = ["오늘 일정", "내일 일정", "회의 시작", "메모", "지금 몇 시야"]
     /// 확인 질문 중에는 "네" / "아니요" 버튼을 보여준다 (키보드 없이도 답할 수 있게)
@@ -126,7 +133,11 @@ struct AssistantView: View {
                     else {
                         Speaker.shared.stop()
                         wake.stop()   // 마이크는 하나라서 호출 듣기를 잠시 멈춘다
-                        Task { await speech.start(continuous: false) }
+                        manualMic = true
+                        Task {
+                            await speech.start(continuous: false)
+                            if !speech.listening { manualMic = false }
+                        }
                     }
                 } label: {
                     Image(systemName: !input.trimmingCharacters(in: .whitespaces).isEmpty ? "arrow.up"
@@ -169,8 +180,9 @@ struct AssistantView: View {
         .onChange(of: wake.mode) { m in setScreenAwake(m != .off) }
         .onChange(of: speech.listening) { on in
             // 마이크 버튼으로 말한 뒤 아무것도 못 알아들었으면 호출 듣기로 돌아간다
-            if !on { Task { try? await Task.sleep(nanoseconds: 2_200_000_000); resumeWake() } }
+            if !on { Task { try? await Task.sleep(nanoseconds: 2_200_000_000); manualMic = false; resumeWake() } }
         }
+        .onReceive(wakeTick) { _ in resumeWake() }
         .onChange(of: model.userName) { _ in
             // 이름이 늦게 들어오면 대화가 없는 인사말만 새 이름으로 바꾼다 (안드로이드와 같은 동작)
             if model.chat.count == 1, model.chat.first?.fromUser == false {
@@ -220,22 +232,51 @@ struct AssistantView: View {
             }
             model.chat.append(ChatMessage(text: reply, fromUser: false))
             busy = false
+            // 비서가 되물었으면(“추가할까요?”, “무엇을 메모할까요?”) 다음 대답은 "말비서" 없이 듣는다
+            let followUp = byVoice && (pendingSchedule != nil || askingTitleFor != nil || awaitingMemo)
             if speakReplies && (byVoice || speakTyped) {
                 wake.stop()
-                Speaker.shared.speak(reply) { resumeWake() }   // 다 읽고 나서 다시 "말비서"를 기다린다
+                Speaker.shared.speak(reply) { resumeWake(followUp: followUp) }   // 다 읽고 나서 다시 듣는다
             } else {
-                resumeWake()
+                resumeWake(followUp: followUp)
             }
         }
+    }
+
+    // MARK: 메모
+
+    private static let memoFiller = "^(?:\\s*(?:저장|해\\s*줘|해|좀|남겨\\s*줘|해\\s*두기|하기)(?=$|[\\s,:.])[\\s,:.]*)+"
+    private static let memoSuffix = "^(.+?)\\s*(?:이?라고\\s*)?메모(?:\\s*(?:좀|해\\s*줘|해|저장|남겨\\s*줘|해\\s*둬|하기))*\\s*[.!]?$"
+
+    /// 메모 명령이면 내용(없으면 ""), 아니면 nil
+    private func memoContent(_ cmd: String) -> String? {
+        let t = cmd.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.hasPrefix("메모") {
+            var c = String(t.dropFirst(2)).trimmingCharacters(in: CharacterSet(charactersIn: " :,"))
+            c = c.replacingOccurrences(of: Self.memoFiller, with: "", options: .regularExpression)
+            return c.trimmingCharacters(in: CharacterSet(charactersIn: " :,."))
+        }
+        if let re = try? NSRegularExpression(pattern: Self.memoSuffix),
+           let m = re.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)),
+           let r = Range(m.range(at: 1), in: t) {
+            return String(t[r]).trimmingCharacters(in: CharacterSet(charactersIn: " ,."))
+        }
+        return nil
+    }
+
+    private func saveMemo(_ raw: String) async -> String {
+        let content = raw.trimmingCharacters(in: CharacterSet(charactersIn: " ,."))
+        guard !content.isEmpty else { return "메모할 내용을 듣지 못했어요." }
+        return await model.addMemo(content) ? "메모했어요: \"\(content)\"" : "메모를 저장하지 못했어요. 잠시 후 다시 시도해 주세요."
     }
 
     // MARK: "말비서" 호출
 
     /// 조건이 맞으면 호출 듣기를 (다시) 시작한다
-    private func resumeWake() {
-        guard wakeOn, tab == .assistant, scenePhase == .active, !busy,
+    private func resumeWake(followUp: Bool = false) {
+        guard wakeOn, tab == .assistant, scenePhase == .active, !busy, !manualMic,
               !speech.listening, !Speaker.shared.isSpeaking, !wake.isActive else { return }
-        Task { await wake.start() }
+        Task { await wake.start(followUp: followUp) }
     }
 
     private func replay(_ text: String) {
@@ -315,6 +356,11 @@ struct AssistantView: View {
             return confirm(Schedule(id: FirebaseREST.newId(), title: title.isEmpty ? "일정" : title, note: "",
                                     startAt: at, remindBeforeMin: 10, done: false), guessed: false)
         }
+        if awaitingMemo {
+            awaitingMemo = false
+            if matches(cmd, Self.no) { return "메모를 취소했어요." }
+            return await saveMemo(cmd)
+        }
         if let p = pendingSchedule {
             pendingSchedule = nil
             if cmd.count <= 15 && matches(cmd, Self.yes) { return await saveAndReply(p) }
@@ -322,17 +368,17 @@ struct AssistantView: View {
             // 그 밖의 말은 새 명령으로 처리
         }
 
-        // "메모" → 메모 탭, "메모 우유 사기" → 바로 저장
-        if cmd.hasPrefix("메모") {
-            var content = String(cmd.dropFirst(2)).trimmingCharacters(in: CharacterSet(charactersIn: " :,"))
-            for p in ["해줘", "해 줘"] where content.hasPrefix(p) {
-                content = String(content.dropFirst(p.count)).trimmingCharacters(in: .whitespaces)
-            }
-            if content.isEmpty {
+        // 메모: "메모 우유 사기" / "우유 사기 메모해 줘" → 바로 저장, "메모" → 무엇을 메모할지 묻기
+        if let content = memoContent(cmd) {
+            if content == "화면" || content == "목록" || content == "보여 줘" || content == "보여줘" {
                 tab = .memos
                 return "메모 화면으로 이동할게요."
             }
-            return await model.addMemo(content) ? "메모했어요: \"\(content)\"" : "메모를 저장하지 못했어요. 잠시 후 다시 시도해 주세요."
+            if content.isEmpty {
+                awaitingMemo = true
+                return "무엇을 메모할까요? 말씀해 주세요."
+            }
+            return await saveMemo(content)
         }
 
         // ── 일정 추가: "내일 오후 3시 치과 일정 추가" (메모 다음, "회의 일정 추가"를 위해 회의보다 먼저) ──

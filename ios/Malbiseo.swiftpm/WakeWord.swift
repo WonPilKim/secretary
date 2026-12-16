@@ -27,7 +27,7 @@ final class WakeListener: ObservableObject {
     private static let saveWord = "\\s*저장(\\s*해(\\s*줘)?|하기|해요)?\\s*[.!?。]*\\s*$"
 
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "ko-KR"))
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
     private let box = RequestBox()
     private var task: SFSpeechRecognitionTask?
     private var session = 0
@@ -35,10 +35,12 @@ final class WakeListener: ObservableObject {
     private var silenceTask: Task<Void, Never>?
     private var segmentStartedAt = Date()
     private var quickFailures = 0
+    private var followUp = false
 
     var isActive: Bool { mode != .off }
 
-    func start() async {
+    /// followUp: 비서가 되물은 뒤(“무엇을 메모할까요?” 등) — "말비서" 없이 바로 대답을 듣는다
+    func start(followUp: Bool = false) async {
         if mode != .off { return }
         errorMessage = nil
         guard await SpeechRecorder.requestPermissions() else {
@@ -54,16 +56,19 @@ final class WakeListener: ObservableObject {
             let audio = AVAudioSession.sharedInstance()
             try audio.setCategory(.record, mode: .measurement, options: .duckOthers)
             try audio.setActive(true, options: .notifyOthersOnDeactivation)
+            engine = AVAudioEngine()   // 음성 답변(재생) 뒤에도 마이크가 잘 열리도록 새로 만든다
             let input = engine.inputNode
             input.removeTap(onBus: 0)
             input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0),
                              block: makeTap(box: box) { _ in })
             engine.prepare()
             try engine.start()
-            mode = .waiting
             heard = ""
             quickFailures = 0
+            self.followUp = followUp
+            mode = followUp ? .command : .waiting
             startSegment()
+            if followUp { onWake(); armSilence(firstWait: true) }
         } catch {
             errorMessage = "마이크를 시작하지 못했어요."
             stop()
@@ -122,10 +127,16 @@ final class WakeListener: ObservableObject {
             heard = String(t[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
             onWake()
             armSilence(firstWait: true)
-        } else if mode == .command {
+        } else if mode == .command, !t.isEmpty {
+            var now: String?
             if let r = t.range(of: Self.wakeWord, options: [.regularExpression, .backwards]) {
-                let now = String(t[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-                if now != heard { heard = now; armSilence(firstWait: heard.isEmpty) }
+                now = String(t[r.upperBound...])
+            } else if followUp {
+                now = t   // 되물은 대답은 "말비서" 없이 말한다
+            }
+            if let n = now?.trimmingCharacters(in: .whitespacesAndNewlines), n != heard {
+                heard = n
+                armSilence(firstWait: heard.isEmpty)
             }
         }
 
@@ -167,6 +178,7 @@ final class WakeListener: ObservableObject {
     private func backToWaiting() {
         silenceTask?.cancel()
         heard = ""
+        followUp = false
         mode = .waiting
         box.request?.endAudio()
         task?.cancel()

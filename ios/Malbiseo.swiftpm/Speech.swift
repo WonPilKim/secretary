@@ -56,7 +56,7 @@ final class SpeechRecorder: ObservableObject {
     private var saveCheck = 0
 
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "ko-KR"))
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
     private let box = RequestBox()
     private var task: SFSpeechRecognitionTask?
     private var continuous = false
@@ -91,6 +91,7 @@ final class SpeechRecorder: ObservableObject {
             let audio = AVAudioSession.sharedInstance()
             try audio.setCategory(.record, mode: .measurement, options: .duckOthers)
             try audio.setActive(true, options: .notifyOthersOnDeactivation)
+            engine = AVAudioEngine()   // 음성 답변(재생) 뒤에도 마이크가 잘 열리도록 새로 만든다
             let input = engine.inputNode
             input.removeTap(onBus: 0)
             input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0),
