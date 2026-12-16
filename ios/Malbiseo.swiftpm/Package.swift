@@ -18,19 +18,15 @@ let package = Package(
             targets: ["AppModule"],
             bundleIdentifier: "com.malbiseo",
             teamIdentifier: "",
-            displayVersion: "0.1",
+            displayVersion: "1.0",
             bundleVersion: "1",
-            appIcon: .placeholder(icon: .leaf),
+            appIcon: .asset("AppIcon"),
             accentColor: .presetColor(.indigo),
             supportedDeviceFamilies: [
-                .pad,
                 .phone
             ],
             supportedInterfaceOrientations: [
-                .portrait,
-                .landscapeRight,
-                .landscapeLeft,
-                .portraitUpsideDown(.when(deviceFamilies: [.pad]))
+                .portrait
             ],
             capabilities: [
                 .microphone(purposeString: "회의 내용을 받아 적고, 비서에게 말로 부탁할 때 마이크를 사용합니다."),
@@ -41,7 +37,10 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "AppModule",
-            path: "."
+            path: ".",
+            resources: [
+                .process("Assets.xcassets")
+            ]
         )
     ]
 )

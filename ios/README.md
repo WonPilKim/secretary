@@ -24,3 +24,14 @@ Mac 없이 **iPad의 Swift Playgrounds**에서도 빌드할 수 있게 만들었
 
 ## 다음 단계 (시험이 성공하면)
 회의록(실시간 받아쓰기·무료 요약) → 비서·일정·알림 → 설정·회원 탈퇴 → App Store 업로드
+
+## App Store 올리기 (Swift Playgrounds)
+
+1. Swift Playgrounds(Mac 또는 iPad)에서 Apple 개발자 계정(팀)으로 로그인
+2. 앱 설정 → 팀 선택 (번들 ID `com.malbiseo`, 버전 1.0 (1))
+3. "App Store Connect에 업로드" → 처음이면 앱 레코드가 함께 만들어짐
+4. App Store Connect에서 스크린샷(iPhone 6.9")·설명·개인정보 처리방침 URL
+   (https://malbiseo.kr/privacy) 입력 → TestFlight로 확인 → 심사 제출
+- 아이콘: `Assets.xcassets/AppIcon.appiconset/AppIcon.png` (1024, 투명 없음)
+- iPhone 전용(세로)으로 올린다. iPad 스크린샷이 필요 없다.
+- 다시 올릴 때는 `bundleVersion`(빌드 번호)을 1씩 올린다.
