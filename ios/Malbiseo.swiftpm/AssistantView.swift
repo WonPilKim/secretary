@@ -30,6 +30,8 @@ struct AssistantView: View {
     @State private var manualMic = false
     /// "무엇을 메모할까요?" 다음 말을 메모로 저장
     @State private var awaitingMemo = false
+    /// 이번 말이 "… 저장"으로 끝났는지 (그러면 메모를 묻는 말이 아니라 저장으로 본다)
+    @State private var saveIntent = false
     /// 혹시 다시 켜지지 못한 경우를 위한 확인 (3초마다)
     private let wakeTick = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
 
@@ -225,7 +227,9 @@ struct AssistantView: View {
         model.chat.append(ChatMessage(text: text, fromUser: true))
         busy = true
         Task {
+            saveIntent = autoSave
             var reply = await handle(text)
+            saveIntent = false
             if autoSave, let p = pendingSchedule {
                 pendingSchedule = nil
                 reply = await saveAndReply(p)
@@ -262,6 +266,60 @@ struct AssistantView: View {
             return String(t[r]).trimmingCharacters(in: CharacterSet(charactersIn: " ,."))
         }
         return nil
+    }
+
+    struct MemoQuery { var keyword: String; var lastOnly: Bool; var todayOnly: Bool }
+
+    /// 끝이 묻는 말이면 메모 조회 ("… 저장"으로 끝난 말은 조회가 아님)
+    private static let memoAsk = "\\s*(알려\\s*줘|알려\\s*줄래|알려\\s*주세요|알려|보여\\s*줘|보여\\s*주세요|보여|읽어\\s*줘|읽어\\s*주세요|읽어|말해\\s*줘|들려\\s*줘|뭐\\s*였지|뭐\\s*였어|뭐\\s*야|뭐가\\s*있어|뭐\\s*있어|뭐|있어|있나|있니|확인\\s*해\\s*줘|확인해|확인|몇\\s*개야|몇\\s*개\\s*있어|몇\\s*개|찾아\\s*줘|찾아|검색\\s*해\\s*줘|검색)\\s*[?.!~]*\\s*$"
+    /// 조회 문장에서 빼는 말 (남은 말이 있으면 그 말로 찾는다)
+    private static let memoNoise: Set<String> = ["메모", "메모들", "메모장", "내용", "목록", "전부", "다", "모두", "좀", "최근", "최근에", "요즘",
+        "마지막", "마지막으로", "지금까지", "저장한", "저장된", "저장했던", "쓴", "적은", "남긴", "내가", "어떤", "무슨", "뭐",
+        "들어간", "있는", "관련", "관련된", "했던", "오늘", "오늘의", "가장", "제일", "한", "그", "거", "것", "는지", "인지", "다시"]
+    private static let particles = ["에서", "중에", "에는", "이랑", "랑", "을", "를", "은", "는", "이", "가", "에", "의", "도", "만", "들"]
+
+    private func memoQuery(_ cmd: String) -> MemoQuery? {
+        let t = cmd.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.contains("메모"), let r = t.range(of: Self.memoAsk, options: .regularExpression) else { return nil }
+        var q = MemoQuery(keyword: "", lastOnly: false, todayOnly: false)
+        var keep: [String] = []
+        for raw in t[..<r.lowerBound].split(separator: " ").map(String.init) {
+            var w = raw.trimmingCharacters(in: CharacterSet(charactersIn: ",.?!\"'"))
+            if w.contains("마지막") || w.hasPrefix("가장") { q.lastOnly = true }
+            if w.hasPrefix("오늘") { q.todayOnly = true }
+            if Self.memoNoise.contains(w) { continue }
+            // 조사 떼기: "우유가" → "우유", "메모에서" → "메모"
+            for p in Self.particles where w.hasSuffix(p) {
+                let base = String(w.dropLast(p.count))
+                // "포도", "회의"처럼 원래 그렇게 끝나는 짧은 낱말은 그대로 둔다
+                if Self.memoNoise.contains(base) || base.hasPrefix("메모") || base.count >= 2 { w = base; break }
+            }
+            if w.isEmpty || Self.memoNoise.contains(w) || w.hasPrefix("메모") { continue }
+            keep.append(w)
+        }
+        q.keyword = keep.joined(separator: " ")
+        return q
+    }
+
+    private func answerMemos(_ q: MemoQuery) -> String {
+        var list = model.memos
+        if q.todayOnly { list = list.filter { Calendar.current.isDateInToday($0.createdAt) } }
+        if !q.keyword.isEmpty {
+            let k = q.keyword.replacingOccurrences(of: " ", with: "")
+            list = list.filter { $0.text.replacingOccurrences(of: " ", with: "").localizedCaseInsensitiveContains(k) }
+        }
+        let scope = q.todayOnly ? "오늘 " : ""
+        if list.isEmpty {
+            return q.keyword.isEmpty ? "\(scope)저장된 메모가 없어요." : "\"\(q.keyword)\"이(가) 들어간 \(scope)메모가 없어요."
+        }
+        if q.lastOnly, let m = list.first {
+            return "가장 최근 메모예요. (\(Fmt.date.string(from: m.createdAt)))\n\(m.text)"
+        }
+        let shown = list.prefix(5)
+        var t = q.keyword.isEmpty ? "\(scope)메모가 \(list.count)개 있어요." : "\"\(q.keyword)\" 메모가 \(list.count)개 있어요."
+        if list.count > shown.count { t += " 최근 \(shown.count)개를 알려 드릴게요." }
+        for m in shown { t += "\n• \(m.text) (\(Fmt.date.string(from: m.createdAt)))" }
+        return t
     }
 
     private func saveMemo(_ raw: String) async -> String {
@@ -368,6 +426,9 @@ struct AssistantView: View {
             // 그 밖의 말은 새 명령으로 처리
         }
 
+        // 메모 묻기: "메모 내용 알려줘", "최근 메모 읽어줘", "우유 들어간 메모 찾아줘"
+        if !saveIntent, let q = memoQuery(cmd) { return answerMemos(q) }
+
         // 메모: "메모 우유 사기" / "우유 사기 메모해 줘" → 바로 저장, "메모" → 무엇을 메모할지 묻기
         if let content = memoContent(cmd) {
             if content == "화면" || content == "목록" || content == "보여 줘" || content == "보여줘" {
@@ -423,6 +484,7 @@ struct AssistantView: View {
         return """
         아직 이해하지 못했어요. 이렇게 말해 보세요:
         • "메모 내일 우유 사기"
+        • "메모 내용 알려줘" / "우유 들어간 메모 찾아줘"
         • "내일 오후 3시 치과 일정 추가"
         • "오늘 일정" / "내일 일정"
         • "회의 시작"
