@@ -90,7 +90,13 @@ footer .biz span{white-space:nowrap}
 .chapters b{font-size:16px;white-space:nowrap}
 .chapters span{color:var(--muted);font-size:14px}
 @media (max-width:480px){.chapters li{flex-wrap:wrap;gap:2px 12px}.chapters span{flex-basis:100%;padding-left:34px}}
-.video video{width:100%;max-width:340px;justify-self:center;border-radius:24px;box-shadow:0 16px 40px rgba(30,20,90,.2);background:#000;aspect-ratio:9/16}
+.vbox{position:relative;width:100%;max-width:340px;justify-self:center}
+.video video{display:block;width:100%;border-radius:24px;box-shadow:0 16px 40px rgba(30,20,90,.2);background:#000;aspect-ratio:9/16}
+.vbox .play{position:absolute;left:50%;top:50%;width:92px;height:92px;margin:-46px 0 0 -46px;border-radius:50%;border:0;background:rgba(255,255,255,.95);box-shadow:0 12px 30px rgba(10,5,60,.35);cursor:pointer;transition:transform .2s}
+.vbox .play:hover,.vbox .play:focus-visible{transform:scale(1.08)}
+.vbox .play span{position:absolute;left:36px;top:28px;border-style:solid;border-width:18px 0 18px 30px;border-color:transparent transparent transparent #4F46E5}
+.vbox .dur{position:absolute;right:14px;bottom:14px;background:rgba(0,0,0,.6);color:#fff;font-size:13px;font-weight:700;padding:3px 9px;border-radius:8px}
+.vbox.on .play,.vbox.on .dur{display:none}
 @media (max-width:860px){
   .say{grid-template-columns:1fr}
   .hero .wrap{grid-template-columns:1fr;padding-top:48px;text-align:center}
@@ -155,7 +161,11 @@ footer .biz span{white-space:nowrap}
       <li><b>말로 지우기</b><span>몇 번째인지 고르거나 "전체"</span></li>
     </ol>
   </div>
-  <video src="/video/malbiseo.mp4?v=3" poster="/img/video_poster.jpg?v=3" controls playsinline preload="none"></video>
+  <div class="vbox">
+    <video id="intro" src="/video/malbiseo.mp4?v=3" poster="/img/video_poster.jpg?v=4" playsinline preload="none"></video>
+    <button class="play" type="button" aria-label="소개 영상 재생"><span></span></button>
+    <span class="dur">0:33</span>
+  </div>
 </div></section>
 
 <section id="screens" style="padding-top:0"><div class="wrap">
@@ -224,6 +234,11 @@ footer .biz span{white-space:nowrap}
   <div><a href="/my">내 기록 보기</a><a href="/privacy">개인정보처리방침</a><a href="/support">고객지원</a><a href="/terms">이용약관</a><a href="/delete-account">계정 삭제</a><a href="mailto:cosimprogram@gmail.com">문의</a></div>
   <div class="biz"><span>상호: 원앤컴퍼니</span> | <span>대표: 김원필</span> | <span>사업자등록번호: 655-23-02108</span><br><span>주소: 서울시 용산구</span> | <span>이메일: <a href="mailto:cosimprogram@gmail.com">cosimprogram@gmail.com</a></span><br>© 2026 말비서 · 원앤컴퍼니</div>
 </div></footer>
+<script>
+(function(){var b=document.querySelector('.vbox');if(!b)return;var v=b.querySelector('video');
+b.querySelector('.play').addEventListener('click',function(){b.classList.add('on');v.controls=true;v.play();});
+v.addEventListener('play',function(){b.classList.add('on');v.controls=true;});})();
+</script>
 <script src="/site.js"></script>
 </body>
 </html>
