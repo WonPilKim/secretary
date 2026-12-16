@@ -63,7 +63,7 @@ h2{font-size:36px;line-height:1.3;margin:8px 0 14px;letter-spacing:-1px}
 .say q{display:block;font-weight:700;font-size:16px;quotes:"“" "”"}
 .say span{color:var(--muted);font-size:14px}
 .gallery{display:flex;gap:18px;overflow-x:auto;padding:4px 4px 16px;scroll-snap-type:x mandatory}
-.gallery img{width:220px;flex:none;border-radius:18px;scroll-snap-align:start;box-shadow:0 8px 24px rgba(30,20,90,.12)}
+.gallery img{width:240px;flex:none;border-radius:18px;scroll-snap-align:start;box-shadow:0 8px 24px rgba(30,20,90,.12)}
 .how{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;counter-reset:s}
 .how div{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px}
 .how div::before{counter-increment:s;content:counter(s);display:inline-flex;width:32px;height:32px;border-radius:50%;background:var(--accent);color:#fff;align-items:center;justify-content:center;font-weight:900;margin-bottom:12px}
@@ -82,6 +82,12 @@ footer .biz{font-size:13px;line-height:1.8}
 footer .biz a{margin-right:0}
 footer .biz span{white-space:nowrap}
 .video{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center}
+.chapters{list-style:none;padding:0;margin:0;counter-reset:c;display:grid;gap:10px}
+.chapters li{display:flex;gap:12px;align-items:baseline}
+.chapters li::before{counter-increment:c;content:"0" counter(c);font-weight:900;color:var(--accent);font-size:14px;min-width:22px}
+.chapters b{font-size:16px;white-space:nowrap}
+.chapters span{color:var(--muted);font-size:14px}
+@media (max-width:480px){.chapters li{flex-wrap:wrap;gap:2px 12px}.chapters span{flex-basis:100%;padding-left:34px}}
 .video video{width:100%;max-width:340px;justify-self:center;border-radius:24px;box-shadow:0 16px 40px rgba(30,20,90,.2);background:#000;aspect-ratio:9/16}
 @media (max-width:860px){
   .say{grid-template-columns:1fr}
@@ -136,10 +142,18 @@ footer .biz span{white-space:nowrap}
 <section id="video" style="padding-top:0"><div class="wrap video">
   <div>
     <div class="eyebrow">VIDEO</div>
-    <h2>30초 만에 보는 말비서</h2>
-    <p class="lead" style="margin-bottom:0">"말비서" 호출부터 말로 일정 추가·삭제,<br>회의 요약과 전날 아침 알림까지 짧은 영상으로 확인해 보세요.</p>
+    <h2>부르면 대답하고,<br>말하면 끝나요</h2>
+    <p class="lead" style="margin-bottom:24px">버튼을 찾을 필요 없이 말로 시키면 돼요.<br>말비서가 하는 일을 33초 영상으로 확인해 보세요.</p>
+    <ol class="chapters">
+      <li><b>"말비서" 호출</b><span>부르면 "네, ○○님" 하고 대답</span></li>
+      <li><b>말로 일정 추가</b><span>"내일 오후 3시 치과 일정 추가 저장"</span></li>
+      <li><b>전날 아침 알림</b><span>내일 일정을 아침 8시에 미리</span></li>
+      <li><b>회의 받아쓰기 · AI 요약</b><span>할 일과 다음 일정까지 정리</span></li>
+      <li><b>음성 메모</b><span>말로 저장하고, 말로 물어보기</span></li>
+      <li><b>말로 지우기</b><span>몇 번째인지 고르거나 "전체"</span></li>
+    </ol>
   </div>
-  <video src="/video/malbiseo.mp4?v=2" poster="/img/video_poster.jpg?v=2" controls playsinline preload="none"></video>
+  <video src="/video/malbiseo.mp4?v=3" poster="/img/video_poster.jpg?v=3" controls playsinline preload="none"></video>
 </div></section>
 
 <section id="screens" style="padding-top:0"><div class="wrap">
@@ -147,11 +161,13 @@ footer .biz span{white-space:nowrap}
   <h2>이렇게 생겼어요</h2>
   <p class="lead">옆으로 넘겨 보세요.</p>
   <div class="gallery">
+    <img src="/img/g1.jpg" alt="말비서 호출 - 부르면 대답해요" loading="lazy">
+    <img src="/img/g2.jpg" alt="말로 일정 추가" loading="lazy">
+    <img src="/img/g3.jpg" alt="전날 아침 8시 일정 알림" loading="lazy">
+    <img src="/img/g4.jpg" alt="회의 받아쓰기와 AI 요약" loading="lazy">
+    <img src="/img/g5.jpg" alt="말로 메모하고 물어보기" loading="lazy">
+    <img src="/img/g6.jpg" alt="말로 일정 지우기" loading="lazy">
     <img src="/img/shot1.jpg" alt="실시간 받아쓰기" loading="lazy">
-    <img src="/img/shot2.jpg" alt="회의록 요약" loading="lazy">
-    <img src="/img/shot3.jpg" alt="음성 비서" loading="lazy">
-    <img src="/img/shot4.jpg" alt="음성 메모" loading="lazy">
-    <img src="/img/shot5.jpg" alt="일정 알림" loading="lazy">
   </div>
 </div></section>
 

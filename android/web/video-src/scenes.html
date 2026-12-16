@@ -68,6 +68,11 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family
 .sum .k{color:var(--brand);font-weight:700;font-size:12px;margin-top:8px}
 .sum p{font-size:13px;line-height:1.5}
 .big{position:absolute;left:0;right:0;text-align:center}
+.prog{position:absolute;top:70px;left:50%;transform:translateX(-50%);display:flex;gap:12px;z-index:50}
+.prog i{width:70px;height:8px;border-radius:4px;background:rgba(79,70,229,.15);overflow:hidden;position:relative}
+.prog i b{position:absolute;left:0;top:0;bottom:0;background:var(--brand);border-radius:4px}
+.mic{position:absolute;right:30px;bottom:30px}
+.listen{display:inline-block;color:var(--brand);font-weight:700}
 </style></head>
 <body>
 
@@ -110,8 +115,8 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family
     <div class="hdr"><div class="d">12월 17일 (수) · 좋은 아침이에요</div><div class="t">대표님</div></div>
     <div class="today"><div class="ic">▦</div><div><b>오늘 일정 3개 · 완료 0개</b><span>다음 · 오전 10:00 주간 회의</span></div></div>
     <div class="chat">
-      <div class="b u" data-at="0.5">내일 오후 3시 치과 일정 추가 저장</div>
-      <div class="row" data-at="1.5"><div class="av">말</div><div class="b a">일정에 추가했어요. 10분 전 알림을 보내 드릴게요. 전날 아침 8시에도 알려 드려요.
+      <div class="b u" data-at="0.4" data-type="0.4,1.0">내일 오후 3시 치과 일정 추가 저장</div>
+      <div class="row" data-at="1.5"><div class="av">말</div><div class="b a" data-type="1.5,1.0">일정에 추가했어요. 10분 전 알림을 보내 드릴게요. 전날 아침 8시에도 알려 드려요.
 일정 화면에서 수정하거나 카카오톡으로 공유할 수 있어요.</div></div>
     </div>
     <div class="bottom">
@@ -148,9 +153,9 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family
       <div style="color:var(--sub);font-size:12px">← 회의 기록</div>
       <div class="title">주간 기획 회의</div>
       <div class="clock"><span class="rec" id="rec"></span><span id="clk">12:06</span></div>
-      <div class="ln" data-at="0.3"><b>[11:42]</b>이번 주 출시 일정부터 정리할게요.</div>
-      <div class="ln" data-at="0.7"><b>[11:50]</b>베타는 금요일에 배포하는 걸로 하죠.</div>
-      <div class="ln" data-at="1.1"><b>[11:58]</b>QA는 민지 님이 목요일까지 맡아 주세요.</div>
+      <div class="ln" data-at="0.3"><b>[11:42]</b><span data-type="0.3,0.5">이번 주 출시 일정부터 정리할게요.</span></div>
+      <div class="ln" data-at="0.8"><b>[11:50]</b><span data-type="0.8,0.5">베타는 금요일에 배포하는 걸로 하죠.</span></div>
+      <div class="ln" data-at="1.3"><b>[11:58]</b><span data-type="1.3,0.5">QA는 민지 님이 목요일까지 맡아 주세요.</span></div>
     </div>
     <div class="sum" data-at="1.9">
       <h4>✦ AI 요약 <span>완료</span></h4>
@@ -170,10 +175,10 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family
     <div class="status"><span>9:41</span><span>●●● ▮</span></div>
     <div class="hdr"><div class="d">12월 17일 (수) · 좋은 아침이에요</div><div class="t">대표님</div></div>
     <div class="chat">
-      <div class="b u" data-at="0.3">메모 우유 사기</div>
+      <div class="b u" data-at="0.3" data-type="0.3,0.5">메모 우유 사기</div>
       <div class="row" data-at="0.9"><div class="av">말</div><div class="b a">메모했어요: "우유 사기"</div></div>
-      <div class="b u" data-at="1.7">메모 내용 알려줘</div>
-      <div class="row" data-at="2.3"><div class="av">말</div><div class="b a">메모가 3개 있어요.
+      <div class="b u" data-at="1.6" data-type="1.6,0.5">메모 내용 알려줘</div>
+      <div class="row" data-at="2.3"><div class="av">말</div><div class="b a" data-type="2.3,0.9">메모가 3개 있어요.
 • 우유 사기 (12월 17일)
 • 기획서 초안 검토 (12월 16일)
 • 주말 장보기 목록 (12월 15일)</div></div>
@@ -189,8 +194,8 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family
     <div class="status"><span>9:41</span><span>●●● ▮</span></div>
     <div class="hdr"><div class="d">12월 17일 (수) · 좋은 아침이에요</div><div class="t">대표님</div></div>
     <div class="chat">
-      <div class="b u" data-at="0.3">오늘 일정 삭제</div>
-      <div class="row" data-at="0.9"><div class="av">말</div><div class="b a">12월 17일 (수) 일정이 3개 있어요.
+      <div class="b u" data-at="0.3" data-type="0.3,0.5">오늘 일정 삭제</div>
+      <div class="row" data-at="0.9"><div class="av">말</div><div class="b a" data-type="0.9,0.9">12월 17일 (수) 일정이 3개 있어요.
 1. 오전 10:00 주간 회의
 2. 오후 3:00 치과
 3. 오후 7:00 저녁 약속
@@ -215,6 +220,7 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family
   <div class="big" data-at="1.3" style="top:1290px;font-size:34px;font-weight:700;opacity:.85">Android · iPhone</div>
 </div>
 
+<div class="prog" id="prog"><i><b></b></i><i><b></b></i><i><b></b></i><i><b></b></i><i><b></b></i><i><b></b></i></div>
 <script>
 // 장면 길이(초) — 배경 음악 32.7초에 맞춘다
 const DUR = [3.5, 4.5, 4.5, 4.0, 4.5, 4.0, 4.5, 3.2];
@@ -247,6 +253,13 @@ function render(T) {
     el.querySelectorAll('[data-until]').forEach(x => {
       x.style.opacity = 1 - ease((t - parseFloat(x.dataset.until)) / 0.25);
     });
+    el.querySelectorAll('[data-type]').forEach(x => {
+      if (x.dataset.full === undefined) x.dataset.full = x.textContent;
+      const [a, d] = x.dataset.type.split(',').map(Number);
+      const full = [...x.dataset.full];
+      const n = Math.round(full.length * Math.min(1, Math.max(0, (t - a) / d)));
+      x.textContent = full.slice(0, Math.max(1, n)).join('');
+    });
     el.querySelectorAll('.wave i').forEach((w, k) => {
       w.style.height = (12 + 26 * Math.abs(Math.sin(t * 9 + k * 1.3))) + 'px';
     });
@@ -256,6 +269,17 @@ function render(T) {
     if (clk) { const s = 726 + Math.floor(t); clk.textContent = `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; }
   });
 }
-window.TOTAL = TOTAL; window.render = render;
+const _render = render;
+window.render = T => {
+  _render(T);
+  const pg = document.getElementById('prog');
+  const on = T >= START[1] - 0.2 && T < START[7];
+  pg.style.opacity = on ? 1 : 0;
+  pg.querySelectorAll('b').forEach((b, k) => {
+    const i = k + 1, p = Math.min(1, Math.max(0, (T - START[i]) / DUR[i]));
+    b.style.width = (p * 100) + '%';
+  });
+};
+window.TOTAL = TOTAL;
 </script>
 </body></html>
