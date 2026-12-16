@@ -1,6 +1,62 @@
 import Foundation
 import Speech
 import AVFoundation
+import AudioToolbox
+
+/// 호출 듣기용 상자: 인식 요청에 소리를 넣고, 최근 1.5초를 기억해 두었다가
+/// 새 구간을 시작할 때 먼저 넣어 준다 (구간이 바뀌는 순간 "말비서"를 놓치지 않게)
+final class WakeBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: SFSpeechAudioBufferRecognitionRequest?
+    private var recent: [AVAudioPCMBuffer] = []
+    private var recentFrames: AVAudioFrameCount = 0
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        guard let copy = Self.copy(buffer) else { return }
+        lock.lock(); defer { lock.unlock() }
+        current?.append(copy)
+        recent.append(copy)
+        recentFrames += copy.frameLength
+        let keep = AVAudioFrameCount(copy.format.sampleRate * 1.5)
+        while recentFrames > keep, let first = recent.first {
+            recentFrames -= first.frameLength
+            recent.removeFirst()
+        }
+    }
+
+    func set(_ req: SFSpeechAudioBufferRecognitionRequest?, prefill: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        current = req
+        if prefill, let req { recent.forEach { req.append($0) } }
+    }
+
+    func end() {
+        lock.lock(); defer { lock.unlock() }
+        current?.endAudio()
+    }
+
+    func reset() {
+        lock.lock(); defer { lock.unlock() }
+        current = nil
+        recent = []
+        recentFrames = 0
+    }
+
+    private static func copy(_ b: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        guard let c = AVAudioPCMBuffer(pcmFormat: b.format, frameCapacity: b.frameLength) else { return nil }
+        c.frameLength = b.frameLength
+        let n = Int(b.format.channelCount)
+        if let src = b.floatChannelData, let dst = c.floatChannelData {
+            for ch in 0..<n { dst[ch].update(from: src[ch], count: Int(b.frameLength)) }
+            return c
+        }
+        return nil
+    }
+}
+
+private func makeWakeTap(_ box: WakeBox) -> AVAudioNodeTapBlock {
+    return { buffer, _ in box.append(buffer) }
+}
 
 /// 앱이 켜져 있는 동안 "말비서"라는 부름을 기다렸다가, 이어지는 명령을 받아 넘긴다.
 /// - 아이폰은 앱이 닫히거나 화면이 꺼지면 마이크를 쓸 수 없어서, 화면에 켜져 있을 때만 동작한다.
@@ -23,12 +79,12 @@ final class WakeListener: ObservableObject {
     var onWake: () -> Void = {}
 
     // "말비서" — 인식기가 "말 비서", "발비서", "말비서야"처럼 적어도 알아듣는다
-    private static let wakeWord = "[말발]\\s*비\\s*서(?:\\s*(?:야|아|님|씨))?[\\s,.!?~]*"
+    private static let wakeWord = "(?:[말발]\\s*[비삐]\\s*[서써]|마\\s*비\\s*서)(?:\\s*(?:야|아|님|씨))?[\\s,.!?~]*"
     private static let saveWord = "\\s*저장(\\s*해(\\s*줘)?|하기|해요)?\\s*[.!?。]*\\s*$"
 
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "ko-KR"))
     private var engine = AVAudioEngine()
-    private let box = RequestBox()
+    private let box = WakeBox()
     private var task: SFSpeechRecognitionTask?
     private var session = 0
     private var segmentTimer: Timer?
@@ -54,19 +110,21 @@ final class WakeListener: ObservableObject {
         }
         do {
             let audio = AVAudioSession.sharedInstance()
-            try audio.setCategory(.record, mode: .measurement, options: .duckOthers)
+            // 재생도 되게 해서 "말비서"를 알아들으면 짧은 소리로 알려 준다
+            try audio.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .duckOthers, .allowBluetooth])
             try audio.setActive(true, options: .notifyOthersOnDeactivation)
             engine = AVAudioEngine()   // 음성 답변(재생) 뒤에도 마이크가 잘 열리도록 새로 만든다
             let input = engine.inputNode
             input.removeTap(onBus: 0)
             input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0),
-                             block: makeTap(box: box) { _ in })
+                             block: makeWakeTap(box))
             engine.prepare()
             try engine.start()
             heard = ""
             quickFailures = 0
             self.followUp = followUp
             mode = followUp ? .command : .waiting
+            box.reset()
             startSegment()
             if followUp { onWake(); armSilence(firstWait: true) }
         } catch {
@@ -81,7 +139,7 @@ final class WakeListener: ObservableObject {
         heard = ""
         silenceTask?.cancel()
         segmentTimer?.invalidate()
-        box.request?.endAudio()
+        box.end()
         if engine.isRunning {
             engine.stop()
             engine.inputNode.removeTap(onBus: 0)
@@ -89,7 +147,7 @@ final class WakeListener: ObservableObject {
         session += 1
         task?.cancel()
         task = nil
-        box.request = nil
+        box.reset()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -100,9 +158,9 @@ final class WakeListener: ObservableObject {
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         req.taskHint = .dictation
-        // 기기 안에서 인식할 수 있으면 그렇게 한다 (계속 들어도 서버 사용 제한에 걸리지 않게)
-        if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
-        box.request = req
+        req.contextualStrings = ["말비서"]   // 인식기에 "말비서"라는 낱말을 알려 준다
+        // 새 구간은 직전 1.5초 소리부터 듣는다 (구간이 바뀌는 순간 부른 말도 놓치지 않게)
+        box.set(req, prefill: mode == .waiting)
         segmentStartedAt = Date()
         task = recognizer.recognitionTask(with: req, resultHandler: makeHandler { [weak self] text, isFinal, failed in
             Task { @MainActor in self?.handle(text: text, isFinal: isFinal, failed: failed, session: s) }
@@ -113,7 +171,7 @@ final class WakeListener: ObservableObject {
             Task { @MainActor in
                 // 명령을 듣는 중이면 끝날 때까지 기다린다
                 guard let self, self.mode == .waiting else { return }
-                b.request?.endAudio()
+                b.end()
             }
         }
     }
@@ -125,6 +183,7 @@ final class WakeListener: ObservableObject {
         if mode == .waiting, let r = t.range(of: Self.wakeWord, options: [.regularExpression, .backwards]) {
             mode = .command
             heard = String(t[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            AudioServicesPlaySystemSound(1113)   // 띵 — 알아들었다는 소리
             onWake()
             armSilence(firstWait: true)
         } else if mode == .command, !t.isEmpty {
@@ -153,7 +212,8 @@ final class WakeListener: ObservableObject {
             stop()
             return
         }
-        let delay: UInt64 = quickFailures > 0 ? 2_000_000_000 : 100_000_000
+        // 바로 다음 구간을 시작한다 (쉬는 동안 부르면 못 들으므로). 계속 실패할 때만 잠깐 쉰다
+        let delay: UInt64 = quickFailures >= 2 ? 1_500_000_000 : 0
         let cur = session
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: delay)
@@ -180,7 +240,7 @@ final class WakeListener: ObservableObject {
         heard = ""
         followUp = false
         mode = .waiting
-        box.request?.endAudio()
+        box.end()
         task?.cancel()
         startSegment()
     }
@@ -190,6 +250,8 @@ final class WakeListener: ObservableObject {
         let saved = raw.range(of: Self.saveWord, options: .regularExpression) != nil
         let cmd = raw.replacingOccurrences(of: Self.saveWord, with: "", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: " ,.!?~"))
+        // "아", "음"처럼 한 글자만 들렸으면 명령이 아니라 보고 계속 기다린다
+        if cmd.count < 2 && !saved { backToWaiting(); return }
         stop()
         onCommand(cmd.isEmpty && saved ? "저장" : cmd, saved && !cmd.isEmpty)
     }
