@@ -108,9 +108,14 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// 무료 요약 (기기 안에서 처리) 후 저장
-    func summarize(_ m: Meeting) async throws {
-        let summary = try LocalSummarizer.summarize(title: m.title, transcript: m.transcript)
+    /// 요약 후 저장. useAI 면 Apple Intelligence(기기 내장 AI), 아니면 무료 규칙 요약. 둘 다 외부 전송 없음.
+    func summarize(_ m: Meeting, useAI: Bool) async throws {
+        let summary: String
+        if useAI {
+            summary = try await AISummary.summarize(title: m.title, transcript: m.transcript)
+        } else {
+            summary = try LocalSummarizer.summarize(title: m.title, transcript: m.transcript)
+        }
         let s = try await validSession()
         try await FirebaseREST.setMeetingSummary(s, id: m.id, summary: summary)
         if let i = meetings.firstIndex(where: { $0.id == m.id }) {

@@ -245,6 +245,29 @@ struct MeetingDetailView: View {
         .background(Color.appBackground.ignoresSafeArea())
     }
 
+    /// 요약 실행. AI 요약이 실패하면 무료 요약으로 대신한다.
+    private func run(_ m: Meeting, ai: Bool) {
+        Task {
+            summarizing = true
+            error = nil
+            do {
+                try await model.summarize(m, useAI: ai)
+            } catch {
+                if ai {
+                    do {
+                        try await model.summarize(m, useAI: false)
+                        self.error = "AI 요약을 하지 못해 무료 요약으로 정리했어요. (\(error.localizedDescription))"
+                    } catch {
+                        self.error = error.localizedDescription
+                    }
+                } else {
+                    self.error = error.localizedDescription
+                }
+            }
+            summarizing = false
+        }
+    }
+
     private func shareText(_ m: Meeting) -> String {
         var t = "\(m.title)\n\(Fmt.dateTime.string(from: m.createdAt))\n\n"
         if let s = m.summary { t += s + "\n\n" }
@@ -265,19 +288,28 @@ struct MeetingDetailView: View {
                         if summarizing {
                             ProgressView()
                         } else {
-                            Button {
-                                Task {
-                                    summarizing = true
-                                    error = nil
-                                    do { try await model.summarize(m) } catch { self.error = error.localizedDescription }
-                                    summarizing = false
+                            if AISummary.isAvailable {
+                                // AI 요약 (Apple Intelligence) + 무료 요약 선택
+                                Menu {
+                                    Button { run(m, ai: true) } label: { Label("AI 요약 (Apple Intelligence)", systemImage: "sparkles") }
+                                    Button { run(m, ai: false) } label: { Label("무료 요약 (핵심 문장 추출)", systemImage: "text.alignleft") }
+                                } label: {
+                                    Label(m.summary == nil ? "AI 요약" : "다시 요약", systemImage: "sparkles")
+                                        .font(.subheadline.weight(.semibold))
+                                        .padding(.horizontal, 12).padding(.vertical, 6)
+                                        .background(Color.cardBackground)
+                                        .clipShape(Capsule())
+                                } primaryAction: {
+                                    run(m, ai: true)
                                 }
-                            } label: {
-                                Label(m.summary == nil ? "요약하기" : "다시 요약", systemImage: "sparkles")
-                                    .font(.subheadline.weight(.semibold))
-                                    .padding(.horizontal, 12).padding(.vertical, 6)
-                                    .background(Color.cardBackground)
-                                    .clipShape(Capsule())
+                            } else {
+                                Button { run(m, ai: false) } label: {
+                                    Label(m.summary == nil ? "요약하기" : "다시 요약", systemImage: "sparkles")
+                                        .font(.subheadline.weight(.semibold))
+                                        .padding(.horizontal, 12).padding(.vertical, 6)
+                                        .background(Color.cardBackground)
+                                        .clipShape(Capsule())
+                                }
                             }
                         }
                     }
@@ -285,7 +317,9 @@ struct MeetingDetailView: View {
                     if let s = m.summary {
                         Text(s).textSelection(.enabled)
                     } else if error == nil && !summarizing {
-                        Text("버튼을 누르면 논의 내용·결정 사항·할 일을 무료로 정리해 드려요.")
+                        Text(AISummary.isAvailable
+                             ? "버튼을 누르면 Apple Intelligence 가 이 기기 안에서 무료로 정리해 드려요. (길게 누르면 무료 요약 선택)"
+                             : "버튼을 누르면 논의 내용·결정 사항·할 일을 무료로 정리해 드려요.\n" + AISummary.unavailableReason)
                             .font(.footnote).foregroundColor(.subText)
                     }
                 }
