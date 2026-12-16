@@ -1,9 +1,15 @@
 import SwiftUI
 
-/// 설정 탭: 계정, 로그아웃, 정보
+/// 설정 탭: 계정(이름 변경·로그아웃·탈퇴), 알림, 음성 답변, 정보
 struct SettingsTabView: View {
     @EnvironmentObject var model: AppModel
     @State private var askLogout = false
+    @State private var editName = false
+    @State private var nameDraft = ""
+    @State private var showDelete = false
+    @AppStorage(Speaker.speakRepliesKey) private var speakReplies = true
+    @AppStorage(Speaker.speakTypedKey) private var speakTyped = false
+    @AppStorage(Reminders.dayBeforeKey) private var dayBefore = true
 
     private let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1"
 
@@ -19,7 +25,12 @@ struct SettingsTabView: View {
                     .background(Color.brand)
                     .clipShape(Circle())
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(model.userName)님").font(.headline)
+                    HStack(spacing: 4) {
+                        Text("\(model.userName)님").font(.headline)
+                        Button { nameDraft = model.userName; editName = true } label: {
+                            Image(systemName: "pencil").font(.footnote)
+                        }
+                    }
                     Text(model.loginLabel).font(.caption).foregroundColor(.subText)
                 }
                 Spacer()
@@ -27,6 +38,46 @@ struct SettingsTabView: View {
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .overlay(Capsule().stroke(Color.cardBorder, lineWidth: 1))
+            }
+            .card()
+            .padding(.horizontal, 16)
+
+            // 일정 알림
+            VStack(alignment: .leading, spacing: 10) {
+                Text("일정 알림").font(.headline)
+                Toggle(isOn: $dayBefore) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("전날 아침 알림")
+                        Text("내일 일정이 있으면 전날 아침 8시에 미리 알려 드려요. 일정마다 고른 알림도 그대로 울려요.")
+                            .font(.caption).foregroundColor(.subText)
+                    }
+                }
+                .tint(.brand)
+                .onChange(of: dayBefore) { _ in Task { await model.rescheduleReminders() } }
+            }
+            .card()
+            .padding(.horizontal, 16)
+
+            // 음성 답변
+            VStack(alignment: .leading, spacing: 10) {
+                Text("음성 답변").font(.headline)
+                Toggle(isOn: $speakReplies) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("답변 소리로 읽어주기")
+                        Text("마이크로 말하면 비서가 대답을 소리 내어 읽어줘요. 비서 말풍선을 누르면 다시 들을 수 있어요.")
+                            .font(.caption).foregroundColor(.subText)
+                    }
+                }
+                .tint(.brand)
+                .onChange(of: speakReplies) { on in if !on { Speaker.shared.stop() } }
+                Toggle(isOn: $speakTyped) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("글자로 물어봐도 읽어주기")
+                        Text("끄면 마이크로 물어봤을 때만 읽어줘요.").font(.caption).foregroundColor(.subText)
+                    }
+                }
+                .tint(.brand)
+                .disabled(!speakReplies)
             }
             .card()
             .padding(.horizontal, 16)
@@ -40,8 +91,6 @@ struct SettingsTabView: View {
                 Divider()
                 linkRow("고객지원 · 문의", "https://malbiseo.kr/support")
                 Divider()
-                linkRow("회원 탈퇴 안내", "https://malbiseo.kr/delete-account")
-                Divider()
                 HStack {
                     Text("버전")
                     Spacer()
@@ -52,9 +101,12 @@ struct SettingsTabView: View {
             .card()
             .padding(.horizontal, 16)
 
-            Text("회원 탈퇴, 이름·이메일 변경, 음성 답변 설정은 곧 iPhone·iPad에도 추가돼요. 지금은 안드로이드 앱에서 할 수 있어요.")
-                .font(.footnote).foregroundColor(.subText)
-                .padding(.horizontal, 20)
+            // 회원 탈퇴
+            Button { showDelete = true } label: {
+                Text("회원 탈퇴").font(.subheadline).foregroundColor(.red)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 4)
         }
         .alert("로그아웃", isPresented: $askLogout) {
             Button("로그아웃", role: .destructive) { model.signOut() }
@@ -62,6 +114,17 @@ struct SettingsTabView: View {
         } message: {
             Text("로그아웃할까요? 메모·회의록·일정은 계정에 안전하게 남아 있어요.")
         }
+        .alert("이름 변경", isPresented: $editName) {
+            TextField("이름", text: $nameDraft)
+            Button("저장") {
+                let n = nameDraft
+                Task {
+                    do { try await model.updateName(n) } catch { model.errorMessage = error.localizedDescription }
+                }
+            }
+            Button("취소", role: .cancel) {}
+        }
+        .sheet(isPresented: $showDelete) { DeleteAccountView() }
     }
 
     private func linkRow(_ title: String, _ url: String) -> some View {
@@ -72,6 +135,57 @@ struct SettingsTabView: View {
                 Image(systemName: "arrow.up.right").font(.footnote).foregroundColor(.subText)
             }
             .padding(.vertical, 12)
+        }
+    }
+}
+
+/// 회원 탈퇴: 비밀번호를 다시 확인하고 계정과 모든 데이터를 영구 삭제
+struct DeleteAccountView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var password = ""
+    @State private var deleting = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("계정과 함께 메모·회의록·일정이 모두 영구 삭제되고 되돌릴 수 없어요.")
+                    SecureField("비밀번호", text: $password)
+                } footer: {
+                    Text("계속하려면 비밀번호를 입력해 주세요.")
+                }
+                if let error {
+                    Text(error).foregroundColor(.red)
+                }
+                Section {
+                    Button(role: .destructive) {
+                        Task {
+                            deleting = true
+                            error = nil
+                            do {
+                                try await model.deleteAccount(password: password)
+                                dismiss()
+                            } catch {
+                                self.error = error.localizedDescription
+                            }
+                            deleting = false
+                        }
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if deleting { ProgressView() }
+                            Text(deleting ? "삭제하는 중…" : "영구 삭제").bold()
+                            Spacer()
+                        }
+                    }
+                    .disabled(deleting || password.isEmpty)
+                }
+            }
+            .navigationTitle("회원 탈퇴")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } } }
         }
     }
 }

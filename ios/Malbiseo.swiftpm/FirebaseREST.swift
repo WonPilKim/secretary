@@ -73,6 +73,102 @@ enum FirebaseREST {
                        expiresAt: Date().addingTimeInterval(expires - 60))
     }
 
+    /// 회원가입 (안드로이드와 같은 형식: users/{uid} 에 name, email, createdAt)
+    static func signUp(name rawName: String, email rawEmail: String, password: String, confirm: String) async throws -> Session {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let email = rawEmail.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !name.isEmpty else { throw AppError(message: "이름을 입력해 주세요.") }
+        guard email.range(of: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", options: .regularExpression) != nil else {
+            throw AppError(message: "이메일 주소를 정확히 입력해 주세요.")
+        }
+        guard password.count >= 6 else { throw AppError(message: "비밀번호는 6자 이상으로 입력해 주세요.") }
+        guard password == confirm else { throw AppError(message: "비밀번호가 서로 달라요.") }
+
+        let json = try await postJSON(
+            "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=\(FirebaseConfig.apiKey)",
+            body: ["email": email, "password": password, "returnSecureToken": true]
+        )
+        guard let uid = json["localId"] as? String, let idToken = json["idToken"] as? String,
+              let refresh = json["refreshToken"] as? String else {
+            let code = ((json["error"] as? [String: Any])?["message"] as? String) ?? ""
+            if code.contains("EMAIL_EXISTS") { throw AppError(message: "이미 가입된 이메일이에요.") }
+            if code.contains("WEAK_PASSWORD") { throw AppError(message: "비밀번호는 6자 이상으로 입력해 주세요.") }
+            if code.contains("INVALID_EMAIL") { throw AppError(message: "이메일 주소를 정확히 입력해 주세요.") }
+            throw AppError(message: "가입하지 못했어요. 잠시 후 다시 시도해 주세요.")
+        }
+        let session = Session(uid: uid, loginId: email, idToken: idToken, refreshToken: refresh,
+                              expiresAt: Date().addingTimeInterval((Double(json["expiresIn"] as? String ?? "3600") ?? 3600) - 60))
+        _ = try await send(session, method: "PATCH", path: "users/\(uid)", body: [
+            "fields": [
+                "name": ["stringValue": name],
+                "email": ["stringValue": email],
+                "createdAt": ["integerValue": ms(Date())],
+            ] as [String: Any],
+        ])
+        _ = try? await postJSON(
+            "https://identitytoolkit.googleapis.com/v1/accounts:update?key=\(FirebaseConfig.apiKey)",
+            body: ["idToken": idToken, "displayName": name, "returnSecureToken": false]
+        )
+        return session
+    }
+
+    /// 이름 바꾸기 (로그인 프로필과 users/{uid} 모두)
+    static func updateName(_ s: Session, name rawName: String) async throws {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw AppError(message: "이름을 입력해 주세요.") }
+        _ = try? await postJSON(
+            "https://identitytoolkit.googleapis.com/v1/accounts:update?key=\(FirebaseConfig.apiKey)",
+            body: ["idToken": s.idToken, "displayName": name, "returnSecureToken": false]
+        )
+        _ = try await send(s, method: "PATCH", path: "users/\(s.uid)",
+                           query: [URLQueryItem(name: "updateMask.fieldPaths", value: "name")],
+                           body: ["fields": ["name": ["stringValue": name]]])
+    }
+
+    /// 회원 탈퇴: 비밀번호로 본인 확인 → 메모·회의록·일정·프로필 삭제 → 로그인 계정 삭제 (안드로이드와 같은 순서)
+    static func deleteAccount(_ current: Session, password: String) async throws {
+        guard !password.isEmpty else { throw AppError(message: "비밀번호를 입력해 주세요.") }
+        let fresh: Session
+        do {
+            fresh = try await signIn(loginId: current.loginId, password: password)
+        } catch {
+            throw AppError(message: "비밀번호가 맞지 않아요.")
+        }
+        guard fresh.uid == current.uid else { throw AppError(message: "계정 정보가 맞지 않아요.") }
+
+        let docsRoot = "projects/\(FirebaseConfig.projectId)/databases/(default)/documents/"
+        for col in ["memos", "meetings", "schedules"] {
+            let ids = try await list(fresh, col, orderBy: "__name__").map { $0.0 }
+            var i = 0
+            while i < ids.count {
+                let chunk = ids[i..<min(i + 400, ids.count)]
+                let writes = chunk.map { ["delete": docsRoot + "users/\(fresh.uid)/\(col)/\($0)"] }
+                try await commit(fresh, writes: Array(writes))
+                i += 400
+            }
+        }
+        try await commit(fresh, writes: [["delete": docsRoot + "users/\(fresh.uid)"]])
+
+        let json = try await postJSON(
+            "https://identitytoolkit.googleapis.com/v1/accounts:delete?key=\(FirebaseConfig.apiKey)",
+            body: ["idToken": fresh.idToken]
+        )
+        if json["error"] != nil { throw AppError(message: "계정을 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.") }
+    }
+
+    /// 여러 문서를 한 번에 처리 (최대 500개)
+    private static func commit(_ s: Session, writes: [[String: String]]) async throws {
+        let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(FirebaseConfig.projectId)/databases/(default)/documents:commit")!
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(s.idToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["writes": writes])
+        let (_, resp) = try await URLSession.shared.data(for: req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else { throw AppError(message: "데이터를 지우지 못했어요. (\(code))") }
+    }
+
     /// 만료된 토큰을 새로 받아온다
     static func refreshed(_ s: Session) async throws -> Session {
         if Date() < s.expiresAt { return s }

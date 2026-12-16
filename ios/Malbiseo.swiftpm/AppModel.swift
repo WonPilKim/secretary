@@ -34,6 +34,34 @@ final class AppModel: ObservableObject {
         await reload()
     }
 
+    func signUp(name: String, email: String, password: String, confirm: String) async throws {
+        let s = try await FirebaseREST.signUp(name: name, email: email, password: password, confirm: confirm)
+        save(s)
+        await reload()
+    }
+
+    func updateName(_ name: String) async throws {
+        let s = try await validSession()
+        try await FirebaseREST.updateName(s, name: name)
+        userName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 회원 탈퇴: 계정과 모든 데이터를 지우고, 이 기기의 알림·대화·설정도 정리한다
+    func deleteAccount(password: String) async throws {
+        let s = try await validSession()
+        try await FirebaseREST.deleteAccount(s, password: password)
+        Reminders.cancelAll()
+        for key in [Reminders.dayBeforeKey, Speaker.speakRepliesKey, Speaker.speakTypedKey] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        signOut()
+    }
+
+    /// 다가오는 일정 알림을 모두 다시 예약 (전날 알림 설정을 바꿨을 때 등)
+    func rescheduleReminders() async {
+        await Reminders.rescheduleAll(schedules)
+    }
+
     func signOut() {
         session = nil
         userName = ""
@@ -41,6 +69,7 @@ final class AppModel: ObservableObject {
         meetings = []
         schedules = []
         chat = []
+        Reminders.cancelAll()
         UserDefaults.standard.removeObject(forKey: storeKey)
     }
 
@@ -61,6 +90,8 @@ final class AppModel: ObservableObject {
             memos = try await m
             meetings = try await mt
             schedules = try await sc
+            // 안드로이드에서 만든 일정까지 이 기기 알림에 등록
+            await Reminders.rescheduleAll(schedules)
         } catch {
             handle(error)
         }

@@ -11,6 +11,9 @@ struct LoginView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var showReset = false
+    @State private var signUp = false
+    @State private var name = ""
+    @State private var confirm = ""
 
     var body: some View {
         ScrollView {
@@ -29,10 +32,24 @@ struct LoginView: View {
                 .padding(.top, 56)
                 .padding(.bottom, 12)
 
+                // 로그인 / 회원가입 (안드로이드와 같은 전환)
+                Picker("", selection: $signUp) {
+                    Text("로그인").tag(false)
+                    Text("회원가입").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: signUp) { _ in error = nil }
+
                 // 입력칸 (같은 폭, 같은 모양)
                 VStack(spacing: 10) {
-                    LoginField(placeholder: "이메일 (예전 아이디 계정은 아이디)", text: $loginId, secure: false)
-                    LoginField(placeholder: "비밀번호", text: $password, secure: true)
+                    if signUp {
+                        LoginField(placeholder: "이름", text: $name, secure: false, email: false)
+                    }
+                    LoginField(placeholder: signUp ? "이메일" : "이메일 (예전 아이디 계정은 아이디)", text: $loginId, secure: false)
+                    LoginField(placeholder: signUp ? "비밀번호 (6자 이상)" : "비밀번호", text: $password, secure: true)
+                    if signUp {
+                        LoginField(placeholder: "비밀번호 확인", text: $confirm, secure: true)
+                    }
                 }
 
                 if let error {
@@ -46,7 +63,7 @@ struct LoginView: View {
                 } label: {
                     HStack(spacing: 8) {
                         if busy { ProgressView().tint(.white) }
-                        Text(busy ? "로그인 중…" : "로그인").font(.headline)
+                        Text(busy ? (signUp ? "가입 중…" : "로그인 중…") : (signUp ? "가입하기" : "로그인")).font(.headline)
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 54)
@@ -56,11 +73,13 @@ struct LoginView: View {
                 }
                 .disabled(busy)
 
-                Button("비밀번호를 잊으셨나요?") { showReset = true }
-                    .font(.subheadline)
-                    .foregroundColor(.brand)
+                if !signUp {
+                    Button("비밀번호를 잊으셨나요?") { showReset = true }
+                        .font(.subheadline)
+                        .foregroundColor(.brand)
+                }
 
-                Text("말비서 안드로이드 앱과 같은 계정으로 로그인하세요.\n키보드가 안 되면 다른 앱에서 복사해 길게 눌러 붙여넣을 수 있어요.")
+                Text(signUp ? "가입하면 어느 휴대폰에서든 같은 메모·회의록·일정을 볼 수 있어요." : "말비서 안드로이드 앱과 같은 계정으로 로그인하세요.\n키보드가 안 되면 다른 앱에서 복사해 길게 눌러 붙여넣을 수 있어요.")
                     .font(.footnote)
                     .foregroundColor(.subText)
                     .multilineTextAlignment(.center)
@@ -79,8 +98,13 @@ struct LoginView: View {
         error = nil
         defer { busy = false }
         do {
-            try await model.signIn(loginId: loginId, password: password)
+            if signUp {
+                try await model.signUp(name: name, email: loginId, password: password, confirm: confirm)
+            } else {
+                try await model.signIn(loginId: loginId, password: password)
+            }
             password = ""
+            confirm = ""
         } catch {
             self.error = error.localizedDescription
         }
@@ -92,16 +116,19 @@ struct LoginField: View {
     let placeholder: String
     @Binding var text: String
     let secure: Bool
+    var email: Bool = true
 
     var body: some View {
         Group {
             if secure {
                 SecureField(placeholder, text: $text)
-            } else {
+            } else if email {
                 TextField(placeholder, text: $text)
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+            } else {
+                TextField(placeholder, text: $text)
             }
         }
         .padding(.horizontal, 16)

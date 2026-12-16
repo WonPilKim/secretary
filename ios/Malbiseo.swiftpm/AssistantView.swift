@@ -13,8 +13,15 @@ struct AssistantView: View {
     @Binding var tab: AppTab
     @State private var input = ""
     @StateObject private var speech = SpeechRecorder()
+    @AppStorage(Speaker.speakRepliesKey) private var speakReplies = true
+    @AppStorage(Speaker.speakTypedKey) private var speakTyped = false
+    /// 일정 추가 대화 상태: 저장할지 확인하는 중 / 제목을 묻는 중
+    @State private var pendingSchedule: Schedule?
+    @State private var askingTitleFor: Date?
 
     private let quickCommands = ["오늘 일정", "내일 일정", "회의 시작", "메모", "지금 몇 시야"]
+    /// 확인 질문 중에는 "네" / "아니요" 버튼을 보여준다 (키보드 없이도 답할 수 있게)
+    private var chips: [String] { pendingSchedule != nil ? ["네", "아니요"] : quickCommands }
 
     private var today: [Schedule] { model.items(on: Date()) }
     private var next: Schedule? { today.first { !$0.done && $0.startAt >= Date() } }
@@ -32,7 +39,10 @@ struct AssistantView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 10) {
-                        ForEach(model.chat) { msg in Bubble(message: msg).id(msg.id) }
+                        ForEach(model.chat) { msg in
+                            Bubble(message: msg).id(msg.id)
+                                .onTapGesture { if !msg.fromUser { Speaker.shared.speak(msg.text) } } // 비서 말풍선을 누르면 다시 읽어준다
+                        }
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
@@ -47,7 +57,7 @@ struct AssistantView: View {
             // 빠른 명령
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(quickCommands, id: \.self) { cmd in
+                    ForEach(chips, id: \.self) { cmd in
                         Button { send(cmd) } label: {
                             Text(cmd)
                                 .font(.subheadline.weight(.semibold))
@@ -87,7 +97,7 @@ struct AssistantView: View {
                 Button {
                     if !input.trimmingCharacters(in: .whitespaces).isEmpty { send(input) }
                     else if speech.listening { speech.stop() }
-                    else { Task { await speech.start(continuous: false) } }
+                    else { Speaker.shared.stop(); Task { await speech.start(continuous: false) } }
                 } label: {
                     Image(systemName: !input.trimmingCharacters(in: .whitespaces).isEmpty ? "arrow.up"
                           : (speech.listening ? "stop.fill" : "mic.fill"))
@@ -105,7 +115,7 @@ struct AssistantView: View {
         .frame(maxWidth: .infinity)
         .background(Color.appBackground.ignoresSafeArea())
         .onAppear {
-            speech.onFinal = { text in send(text) }
+            speech.onFinal = { text in send(text, byVoice: true) }
             if model.chat.isEmpty {
                 model.chat.append(ChatMessage(text: greetingText(), fromUser: false))
             }
@@ -143,7 +153,8 @@ struct AssistantView: View {
         return (n.isEmpty || n == "회원" || n.contains("@")) ? tail : "\(n)님, \(tail)"
     }
 
-    private func send(_ raw: String) {
+    /// byVoice: 마이크로 말한 명령인지. 설정에 따라 답변을 소리로 읽어준다
+    private func send(_ raw: String, byVoice: Bool = false) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         input = ""
@@ -151,11 +162,80 @@ struct AssistantView: View {
         Task {
             let reply = await handle(text)
             model.chat.append(ChatMessage(text: reply, fromUser: false))
+            if speakReplies && (byVoice || speakTyped) { Speaker.shared.speak(reply) }
         }
     }
 
-    /// 안드로이드 CommandHandler 의 주요 명령 (일정 추가·음성은 다음 단계)
+    // MARK: 일정 추가 대화 (안드로이드 CommandHandler 와 같은 흐름)
+
+    private static let yes = "^\\s*(네|넵|예|응|어|그래|좋아|맞아|오케이|ok|okay|저장|추가|확인|ㅇㅇ|ㅇㅋ)(?=$|\\s|[.!~,]|요|해|야|지)"
+    private static let no = "^\\s*(아니|아뇨|노|취소|됐어|안\\s*해|하지\\s*마|ㄴㄴ)(?=$|\\s|[.!~,]|요|야|오|해)"
+
+    private func matches(_ text: String, _ pattern: String) -> Bool {
+        text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    private func describe(_ d: Date) -> String { "\(Fmt.date.string(from: d)) \(Fmt.time.string(from: d))" }
+
+    private func startAdd(_ r: ScheduleParser.Result) -> String {
+        if !r.hasWhen && r.title == nil {
+            tab = .schedule
+            model.openNewSchedule = true
+            return "일정 추가 화면을 열게요. 제목과 시간을 정해 주세요.\n말로 하려면: \"내일 오후 3시 치과 일정 추가\""
+        }
+        guard r.hasWhen else {
+            let t = r.title ?? "일정"
+            return "\"\(t)\" 일정을 언제로 할까요?\n예: \"내일 오후 3시 \(t) 일정 추가\""
+        }
+        // 날짜만 있으면 오전 9시, 시간만 있으면 오늘(이미 지났으면 내일)
+        let cal = Calendar.current
+        let now = Date()
+        let guessed = r.hour == nil
+        var day = r.day ?? cal.startOfDay(for: now)
+        var at = cal.date(bySettingHour: r.hour ?? 9, minute: r.minute ?? 0, second: 0, of: day) ?? day
+        if r.day == nil && at <= now {
+            day = cal.date(byAdding: .day, value: 1, to: day) ?? day
+            at = cal.date(bySettingHour: r.hour ?? 9, minute: r.minute ?? 0, second: 0, of: day) ?? day
+        }
+        guard let title = r.title else {
+            askingTitleFor = at
+            return "\(describe(at))에 무슨 일정인가요?"
+        }
+        return confirm(Schedule(id: FirebaseREST.newId(), title: title, note: "", startAt: at, remindBeforeMin: 10, done: false),
+                       guessed: guessed)
+    }
+
+    private func confirm(_ s: Schedule, guessed: Bool) -> String {
+        pendingSchedule = s
+        var t = "\(describe(s.startAt)), \"\(s.title)\""
+        if guessed { t += "\n(시간을 말씀하지 않아 오전 9시로 정했어요)" }
+        if s.startAt <= Date() { t += "\n(이미 지난 시간이에요)" }
+        return t + "\n이대로 일정에 추가할까요? \"네\" 또는 \"아니요\"로 답해 주세요."
+    }
+
+    private func saveAndReply(_ s: Schedule) async -> String {
+        guard await model.saveSchedule(s) else { return "일정을 저장하지 못했어요. 잠시 후 다시 시도해 주세요." }
+        var t = "일정에 추가했어요. \(Reminders.label(s.remindBeforeMin)) 알림을 보내 드릴게요."
+        if Reminders.dayBeforeEnabled && !Calendar.current.isDateInToday(s.startAt) { t += " 전날 아침 8시에도 알려 드려요." }
+        return t + "\n일정 화면에서 수정하거나 카카오톡으로 공유할 수 있어요."
+    }
+
     private func handle(_ cmd: String) async -> String {
+        // ── 일정 추가 대화 이어가기 ──
+        if let at = askingTitleFor {
+            askingTitleFor = nil
+            if matches(cmd, Self.no) { return "일정 추가를 취소했어요." }
+            let title = cmd.trimmingCharacters(in: CharacterSet(charactersIn: " .!?"))
+            return confirm(Schedule(id: FirebaseREST.newId(), title: title.isEmpty ? "일정" : title, note: "",
+                                    startAt: at, remindBeforeMin: 10, done: false), guessed: false)
+        }
+        if let p = pendingSchedule {
+            pendingSchedule = nil
+            if cmd.count <= 15 && matches(cmd, Self.yes) { return await saveAndReply(p) }
+            if cmd.count <= 15 && matches(cmd, Self.no) { return "일정 추가를 취소했어요." }
+            // 그 밖의 말은 새 명령으로 처리
+        }
+
         // "메모" → 메모 탭, "메모 우유 사기" → 바로 저장
         if cmd.hasPrefix("메모") {
             var content = String(cmd.dropFirst(2)).trimmingCharacters(in: CharacterSet(charactersIn: " :,"))
@@ -169,6 +249,9 @@ struct AssistantView: View {
             return await model.addMemo(content) ? "메모했어요: \"\(content)\"" : "메모를 저장하지 못했어요. 잠시 후 다시 시도해 주세요."
         }
 
+        // ── 일정 추가: "내일 오후 3시 치과 일정 추가" (메모 다음, "회의 일정 추가"를 위해 회의보다 먼저) ──
+        if let r = ScheduleParser.parseAddRequest(cmd) { return startAdd(r) }
+
         if cmd.contains("회의") {
             tab = .meetings
             if cmd.contains("시작") || cmd.contains("녹음") || cmd.contains("기록") {
@@ -179,11 +262,6 @@ struct AssistantView: View {
         }
 
         if cmd.contains("일정") || cmd.contains("스케줄") {
-            if ["추가", "등록", "잡아", "넣어"].contains(where: { cmd.contains($0) }) {
-                tab = .schedule
-                model.openNewSchedule = true
-                return "일정 추가 화면을 열게요. 제목과 시간을 정해 주세요."
-            }
             let day: Date?
             if cmd.contains("오늘") { day = Date() }
             else if cmd.contains("내일") { day = Calendar.current.date(byAdding: .day, value: 1, to: Date()) }
@@ -213,6 +291,7 @@ struct AssistantView: View {
         return """
         아직 이해하지 못했어요. 이렇게 말해 보세요:
         • "메모 내일 우유 사기"
+        • "내일 오후 3시 치과 일정 추가"
         • "오늘 일정" / "내일 일정"
         • "회의 시작"
         • "지금 몇 시야"
