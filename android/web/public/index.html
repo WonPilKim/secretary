@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>말비서 - 말하면 정리되는 나만의 비서</title>
-<meta name="description" content="회의를 실시간으로 받아 적고 핵심만 요약해 주는 음성 비서 앱. 음성 메모와 일정 알림까지 말 한마디로.">
+<meta name="description" content="회의를 실시간으로 받아 적고 핵심만 요약해 주는 음성 비서 앱. '말비서'라고 부르면 대답하고, 메모·일정 추가와 삭제까지 말 한마디로.">
 <meta property="og:title" content="말비서 - 말하면 정리되는 나만의 비서">
-<meta property="og:description" content="실시간 회의 받아쓰기, 회의록 자동 요약, 음성 메모, 일정 알림">
+<meta property="og:description" content="실시간 회의 받아쓰기, 회의록 자동 요약, 말로 메모·일정 관리, 전날 아침 일정 알림 · Android와 iPhone">
 <meta property="og:image" content="https://malbiseo.kr/img/og.jpg">
 <meta property="og:url" content="https://malbiseo.kr/">
 <meta property="og:type" content="website">
@@ -57,6 +57,11 @@ h2{font-size:36px;line-height:1.3;margin:8px 0 14px;letter-spacing:-1px}
 .feat .ic{width:46px;height:46px;border-radius:14px;background:var(--soft);display:flex;align-items:center;justify-content:center;font-size:22px;margin-bottom:16px}
 .feat h3{margin:0 0 8px;font-size:18px}
 .feat p{margin:0;color:var(--muted);font-size:15px}
+.feat .tag{display:inline-block;font-size:11px;font-weight:700;color:var(--accent);background:var(--soft);border-radius:99px;padding:2px 9px;margin-left:6px;vertical-align:2px}
+.say{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+.say div{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px}
+.say q{display:block;font-weight:700;font-size:16px;quotes:"“" "”"}
+.say span{color:var(--muted);font-size:14px}
 .gallery{display:flex;gap:18px;overflow-x:auto;padding:4px 4px 16px;scroll-snap-type:x mandatory}
 .gallery img{width:220px;flex:none;border-radius:18px;scroll-snap-align:start;box-shadow:0 8px 24px rgba(30,20,90,.12)}
 .how{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;counter-reset:s}
@@ -79,6 +84,7 @@ footer .biz span{white-space:nowrap}
 .video{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center}
 .video video{width:100%;max-width:340px;justify-self:center;border-radius:24px;box-shadow:0 16px 40px rgba(30,20,90,.2);background:#000;aspect-ratio:9/16}
 @media (max-width:860px){
+  .say{grid-template-columns:1fr}
   .hero .wrap{grid-template-columns:1fr;padding-top:48px;text-align:center}
   .hero h1{font-size:38px}.btns{justify-content:center}
   .grid{grid-template-columns:repeat(2,1fr)}
@@ -93,16 +99,16 @@ footer .biz span{white-space:nowrap}
 <nav><div class="wrap">
   <a class="brand" href="/"><img src="/icon.png" alt="">말비서</a>
   <div class="links">
-    <span class="sec"><a href="#features">기능</a><a href="#video">영상</a><a href="#screens">화면</a></span>
+    <span class="sec"><a href="#features">기능</a><a href="#video">영상</a><a href="#commands">사용법</a><a href="#screens">화면</a></span>
     <a class="top" href="/support">고객지원</a><a class="top" href="/my">내 기록 보기</a><a class="login" data-auth="login" href="/my">로그인</a>
   </div>
 </div></nav>
 
 <header class="hero"><div class="wrap">
   <div style="padding-bottom:72px">
-    <span class="badge">Android 출시 예정</span>
+    <span class="badge">Android · iPhone 곧 출시</span>
     <h1>말하면 받아 적고,<br>알아서 정리해요</h1>
-    <p>회의를 실시간으로 받아 적고 핵심만 요약해 주는 음성 비서.<br>메모와 일정도 말 한마디로 끝내세요.</p>
+    <p>회의를 실시간으로 받아 적고 핵심만 요약해 주는 음성 비서.<br>"말비서"라고 부르고, 메모와 일정도 말 한마디로 끝내세요.</p>
     <div class="btns">
       <a class="btn primary" href="https://play.google.com/store/apps/details?id=com.malbiseo">▶ Google Play에서 받기</a>
       <a class="btn ghost" href="/my">내 기록 보기</a>
@@ -118,8 +124,12 @@ footer .biz span{white-space:nowrap}
   <div class="grid">
     <div class="feat"><div class="ic">🎙</div><h3>실시간 받아쓰기</h3><p>말하는 내용이 화면에 바로 적히고, 문장마다 시간이 함께 기록돼요.</p></div>
     <div class="feat"><div class="ic">✦</div><h3>회의록 자동 요약</h3><p>한 줄 요약, 결정 사항, 할 일, 다음 일정을 버튼 한 번으로 정리해요.</p></div>
-    <div class="feat"><div class="ic">📝</div><h3>음성 메모</h3><p>"메모 내일 우유 사기"처럼 말하면 바로 저장되고, 검색도 쉬워요.</p></div>
-    <div class="feat"><div class="ic">🔔</div><h3>일정 알림</h3><p>날짜별로 일정을 관리하고, 원하는 시간 전에 미리 알려 드려요.</p></div>
+    <div class="feat"><div class="ic">🗓</div><h3>말로 일정 추가</h3><p>"내일 오후 3시 치과 일정 추가"라고 말하면 날짜·시간·제목을 알아서 채워요.</p></div>
+    <div class="feat"><div class="ic">🔔</div><h3>일정 알림</h3><p>원하는 시간 전에 알려 드리고, 전날 아침 8시에도 내일 일정을 미리 알려 드려요.</p></div>
+    <div class="feat"><div class="ic">👋</div><h3>"말비서" 호출<span class="tag">iPhone</span></h3><p>앱을 켜 두고 "말비서"라고 부르면 "네, ○○님" 하고 대답해요.</p></div>
+    <div class="feat"><div class="ic">📝</div><h3>음성 메모</h3><p>"메모 우유 사기"로 저장하고, "메모 내용 알려줘"로 물어보면 읽어 줘요.</p></div>
+    <div class="feat"><div class="ic">🧹</div><h3>말로 지우기<span class="tag">iPhone</span></h3><p>"오늘 일정 삭제"라고 하면 목록을 읽어 주고, 몇 번째를 지울지 물어봐요.</p></div>
+    <div class="feat"><div class="ic">💬</div><h3>카카오톡 공유</h3><p>일정·메모·회의록을 카카오톡으로 보내고, 폰 캘린더에도 바로 넣을 수 있어요.</p></div>
   </div>
 </div></section>
 
@@ -127,9 +137,9 @@ footer .biz span{white-space:nowrap}
   <div>
     <div class="eyebrow">VIDEO</div>
     <h2>30초 만에 보는 말비서</h2>
-    <p class="lead" style="margin-bottom:0">받아쓰기부터 요약, 일정 관리까지<br>말비서가 하는 일을 짧은 영상으로 확인해 보세요.</p>
+    <p class="lead" style="margin-bottom:0">"말비서" 호출부터 말로 일정 추가·삭제,<br>회의 요약과 전날 아침 알림까지 짧은 영상으로 확인해 보세요.</p>
   </div>
-  <video src="/video/malbiseo.mp4" poster="/img/video_poster.jpg" controls playsinline preload="none"></video>
+  <video src="/video/malbiseo.mp4?v=2" poster="/img/video_poster.jpg?v=2" controls playsinline preload="none"></video>
 </div></section>
 
 <section id="screens" style="padding-top:0"><div class="wrap">
@@ -142,6 +152,22 @@ footer .biz span{white-space:nowrap}
     <img src="/img/shot3.jpg" alt="음성 비서" loading="lazy">
     <img src="/img/shot4.jpg" alt="음성 메모" loading="lazy">
     <img src="/img/shot5.jpg" alt="일정 알림" loading="lazy">
+  </div>
+</div></section>
+
+<section id="commands" style="padding-top:0"><div class="wrap">
+  <div class="eyebrow">TRY SAYING</div>
+  <h2>이렇게 말해 보세요</h2>
+  <p class="lead">말 끝에 "저장"이라고 하면 확인 없이 바로 저장돼요.</p>
+  <div class="say">
+    <div><q>말비서!</q><span>"네, ○○님" 하고 대답하면 이어서 말하세요 (iPhone)</span></div>
+    <div><q>내일 오후 3시 치과 일정 추가 저장</q><span>날짜·시간·제목을 알아듣고 바로 등록</span></div>
+    <div><q>오늘 일정 / 내일 일정</q><span>그날 일정을 읽어 줘요</span></div>
+    <div><q>메모 우유 사기</q><span>바로 메모로 저장</span></div>
+    <div><q>메모 내용 알려줘 / 우유 들어간 메모 찾아줘</q><span>메모를 찾아서 읽어 줘요 (iPhone)</span></div>
+    <div><q>오늘 일정 삭제 → 2번</q><span>여러 개면 번호로 고르고, "전체"면 모두 삭제 (iPhone)</span></div>
+    <div><q>어제 메모 삭제</q><span>메모는 등록한 날짜로 찾아 지워요 (iPhone)</span></div>
+    <div><q>회의 시작</q><span>회의 받아쓰기를 바로 시작</span></div>
   </div>
 </div></section>
 
@@ -161,7 +187,7 @@ footer .biz span{white-space:nowrap}
   <p class="lead">편리함만큼 안전도 중요하게 생각합니다.</p>
   <ul>
     <li><b>녹음 파일을 저장하지 않아요</b><span>음성은 텍스트로만 바뀌어 저장되고, 원본 녹음은 남기지 않아요.</span></li>
-    <li><b>요약은 폰 안에서</b><span>회의록 요약은 외부로 내용을 보내지 않고 기기 안에서 처리해요.</span></li>
+    <li><b>요약은 폰 안에서</b><span>회의록 요약은 외부로 내용을 보내지 않고 기기 안에서 처리해요. iPhone에서는 Apple Intelligence로 더 자연스럽게 요약해요.</span></li>
     <li><b>본인만 접근 가능</b><span>보안 규칙으로 로그인한 본인만 자신의 데이터를 볼 수 있어요.</span></li>
     <li><b>언제든 완전 삭제</b><span>설정 &gt; 회원 탈퇴로 계정과 모든 데이터를 즉시 지울 수 있어요.</span></li>
   </ul>
@@ -169,7 +195,7 @@ footer .biz span{white-space:nowrap}
 
 <section class="cta"><div class="wrap">
   <h2>회의는 말비서에게 맡기세요</h2>
-  <p class="lead">Android 폰에서 무료로 사용할 수 있어요.</p>
+  <p class="lead">Android와 iPhone에서 무료로 사용할 수 있어요. (iPhone 버전은 곧 출시돼요)</p>
   <a class="btn primary" href="https://play.google.com/store/apps/details?id=com.malbiseo">▶ Google Play에서 받기</a>
 </div></section>
 
