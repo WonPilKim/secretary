@@ -28,7 +28,7 @@ Mac 없이 **iPad의 Swift Playgrounds**에서도 빌드할 수 있게 만들었
 ## App Store 올리기 (Swift Playgrounds)
 
 1. Swift Playgrounds(Mac 또는 iPad)에서 Apple 개발자 계정(팀)으로 로그인
-2. 앱 설정 → 팀 선택 (번들 ID `kr.malbiseo.app`, 버전 1.0 (1))
+2. 앱 설정 → 팀 선택 (번들 ID `com.malbiseo.app`, 버전 1.0 (1))
 3. "App Store Connect에 업로드" → 처음이면 앱 레코드가 함께 만들어짐
 4. App Store Connect에서 스크린샷(iPhone 6.9")·설명·개인정보 처리방침 URL
    (https://malbiseo.kr/privacy) 입력 → TestFlight로 확인 → 심사 제출

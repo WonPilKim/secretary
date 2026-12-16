@@ -16,7 +16,7 @@ let package = Package(
         .iOSApplication(
             name: "Malbiseo",
             targets: ["AppModule"],
-            bundleIdentifier: "kr.malbiseo.app",
+            bundleIdentifier: "com.malbiseo.app",
             teamIdentifier: "87N6H65VPW",
             displayVersion: "1.0",
             bundleVersion: "1",
