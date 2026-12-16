@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct ChatMessage: Identifiable, Equatable {
     let id = UUID()
@@ -18,6 +19,12 @@ struct AssistantView: View {
     /// 일정 추가 대화 상태: 저장할지 확인하는 중 / 제목을 묻는 중
     @State private var pendingSchedule: Schedule?
     @State private var askingTitleFor: Date?
+    /// "말비서" 호출 듣기 (설정에서 켜기)
+    @StateObject private var wake = WakeListener()
+    @AppStorage(WakeListener.enabledKey) private var wakeOn = false
+    @Environment(\.scenePhase) private var scenePhase
+    /// 명령을 처리하는 중 (이때는 호출 듣기를 다시 켜지 않는다)
+    @State private var busy = false
 
     private let quickCommands = ["오늘 일정", "내일 일정", "회의 시작", "메모", "지금 몇 시야"]
     /// 확인 질문 중에는 "네" / "아니요" 버튼을 보여준다 (키보드 없이도 답할 수 있게)
@@ -41,7 +48,7 @@ struct AssistantView: View {
                     LazyVStack(spacing: 10) {
                         ForEach(model.chat) { msg in
                             Bubble(message: msg).id(msg.id)
-                                .onTapGesture { if !msg.fromUser { Speaker.shared.speak(msg.text) } } // 비서 말풍선을 누르면 다시 읽어준다
+                                .onTapGesture { if !msg.fromUser { replay(msg.text) } } // 비서 말풍선을 누르면 다시 읽어준다
                         }
                     }
                     .padding(.horizontal, 16)
@@ -74,6 +81,25 @@ struct AssistantView: View {
             .frame(maxWidth: 900)
             .padding(.bottom, 8)
 
+            if wake.mode == .command {
+                Text("말비서 듣는 중… \(wake.heard)")
+                    .font(.footnote.weight(.semibold)).foregroundColor(.brand)
+                    .frame(maxWidth: 900, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.bottom, 6)
+            } else if wake.mode == .waiting && !speech.listening {
+                HStack(spacing: 6) {
+                    Image(systemName: "ear")
+                    Text("\"말비서\"라고 불러 보세요")
+                }
+                .font(.footnote).foregroundColor(.subText)
+                .frame(maxWidth: 900, alignment: .leading)
+                .padding(.horizontal, 16).padding(.bottom, 6)
+            }
+            if let e = wake.errorMessage, wakeOn {
+                Text(e).font(.footnote).foregroundColor(.red)
+                    .frame(maxWidth: 900, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.bottom, 6)
+            }
             if speech.listening || !speech.partial.isEmpty {
                 Text("듣는 중… \(speech.partial)")
                     .font(.footnote).foregroundColor(.brand)
@@ -97,7 +123,11 @@ struct AssistantView: View {
                 Button {
                     if !input.trimmingCharacters(in: .whitespaces).isEmpty { send(input) }
                     else if speech.listening { speech.stop() }
-                    else { Speaker.shared.stop(); Task { await speech.start(continuous: false) } }
+                    else {
+                        Speaker.shared.stop()
+                        wake.stop()   // 마이크는 하나라서 호출 듣기를 잠시 멈춘다
+                        Task { await speech.start(continuous: false) }
+                    }
                 } label: {
                     Image(systemName: !input.trimmingCharacters(in: .whitespaces).isEmpty ? "arrow.up"
                           : (speech.listening ? "stop.fill" : "mic.fill"))
@@ -121,9 +151,25 @@ struct AssistantView: View {
                 if text.isEmpty { send("저장", byVoice: true) }   // 확인 질문에 "저장" = 네
                 else { send(text, byVoice: true, autoSave: true) }
             }
+            wake.onWake = { haptic() }
+            wake.onCommand = { text, autoSave in
+                if text.isEmpty { resumeWake(); return }
+                send(text, byVoice: true, autoSave: autoSave)
+            }
             if model.chat.isEmpty {
                 model.chat.append(ChatMessage(text: greetingText(), fromUser: false))
             }
+            resumeWake()
+        }
+        .onDisappear { wake.stop(); setScreenAwake(false) }
+        // 호출 듣기는 비서 탭이 보이고 앱이 화면에 있을 때만
+        .onChange(of: wakeOn) { on in if on { resumeWake() } else { wake.stop() } }
+        .onChange(of: tab) { t in if t == .assistant { resumeWake() } else { wake.stop() } }
+        .onChange(of: scenePhase) { p in if p == .active { resumeWake() } else { wake.stop() } }
+        .onChange(of: wake.mode) { m in setScreenAwake(m != .off) }
+        .onChange(of: speech.listening) { on in
+            // 마이크 버튼으로 말한 뒤 아무것도 못 알아들었으면 호출 듣기로 돌아간다
+            if !on { Task { try? await Task.sleep(nanoseconds: 2_200_000_000); resumeWake() } }
         }
         .onChange(of: model.userName) { _ in
             // 이름이 늦게 들어오면 대화가 없는 인사말만 새 이름으로 바꾼다 (안드로이드와 같은 동작)
@@ -165,6 +211,7 @@ struct AssistantView: View {
         guard !text.isEmpty else { return }
         input = ""
         model.chat.append(ChatMessage(text: text, fromUser: true))
+        busy = true
         Task {
             var reply = await handle(text)
             if autoSave, let p = pendingSchedule {
@@ -172,8 +219,37 @@ struct AssistantView: View {
                 reply = await saveAndReply(p)
             }
             model.chat.append(ChatMessage(text: reply, fromUser: false))
-            if speakReplies && (byVoice || speakTyped) { Speaker.shared.speak(reply) }
+            busy = false
+            if speakReplies && (byVoice || speakTyped) {
+                wake.stop()
+                Speaker.shared.speak(reply) { resumeWake() }   // 다 읽고 나서 다시 "말비서"를 기다린다
+            } else {
+                resumeWake()
+            }
         }
+    }
+
+    // MARK: "말비서" 호출
+
+    /// 조건이 맞으면 호출 듣기를 (다시) 시작한다
+    private func resumeWake() {
+        guard wakeOn, tab == .assistant, scenePhase == .active, !busy,
+              !speech.listening, !Speaker.shared.isSpeaking, !wake.isActive else { return }
+        Task { await wake.start() }
+    }
+
+    private func replay(_ text: String) {
+        wake.stop()
+        Speaker.shared.speak(text) { resumeWake() }
+    }
+
+    private func haptic() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    /// 호출을 기다리는 동안 화면이 꺼지지 않게 한다 (꺼지면 마이크를 쓸 수 없다)
+    private func setScreenAwake(_ on: Bool) {
+        UIApplication.shared.isIdleTimerDisabled = on
     }
 
     // MARK: 일정 추가 대화 (안드로이드 CommandHandler 와 같은 흐름)

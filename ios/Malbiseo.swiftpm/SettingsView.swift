@@ -10,6 +10,7 @@ struct SettingsTabView: View {
     @AppStorage(Speaker.speakRepliesKey) private var speakReplies = true
     @AppStorage(Speaker.speakTypedKey) private var speakTyped = false
     @AppStorage(Reminders.dayBeforeKey) private var dayBefore = true
+    @AppStorage(WakeListener.enabledKey) private var wakeOn = false
 
     private let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1"
 
@@ -61,6 +62,14 @@ struct SettingsTabView: View {
             // 음성 답변
             VStack(alignment: .leading, spacing: 10) {
                 Text("음성 답변").font(.headline)
+                Toggle(isOn: $wakeOn) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\"말비서\"로 부르기")
+                        Text("비서 화면을 켜 두면 \"말비서\"라는 부름을 기다려요. \"말비서, 내일 3시 치과 일정 추가 저장\"처럼 이어서 말하면 돼요. 기다리는 동안 화면이 꺼지지 않고 배터리를 더 써요. 앱을 닫거나 화면이 꺼지면 듣지 못해요.")
+                            .font(.caption).foregroundColor(.subText)
+                    }
+                }
+                .tint(.brand)
                 Toggle(isOn: $speakReplies) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("답변 소리로 읽어주기")

@@ -14,7 +14,7 @@ final class RequestBox: @unchecked Sendable {
 }
 
 /// 마이크 탭(오디오 스레드에서 실행): 소리를 인식 요청에 넣고 음량을 알려준다
-private func makeTap(box: RequestBox, report: @escaping @Sendable (Float) -> Void) -> AVAudioNodeTapBlock {
+func makeTap(box: RequestBox, report: @escaping @Sendable (Float) -> Void) -> AVAudioNodeTapBlock {
     return { buffer, _ in
         box.request?.append(buffer)
         guard let data = buffer.floatChannelData?[0] else { return }
@@ -28,7 +28,7 @@ private func makeTap(box: RequestBox, report: @escaping @Sendable (Float) -> Voi
 }
 
 /// 음성 인식 결과 처리기 (백그라운드에서 호출됨)
-private func makeHandler(_ deliver: @escaping @Sendable (String?, Bool, Bool) -> Void)
+func makeHandler(_ deliver: @escaping @Sendable (String?, Bool, Bool) -> Void)
     -> (SFSpeechRecognitionResult?, Error?) -> Void {
     return { result, error in
         deliver(result?.bestTranscription.formattedString, result?.isFinal ?? false, error != nil)
