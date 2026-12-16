@@ -6,6 +6,8 @@ final class AppModel: ObservableObject {
     @Published var session: Session?
     @Published var userName: String = ""
     @Published var memos: [Memo] = []
+    @Published var meetings: [Meeting] = []
+    @Published var schedules: [Schedule] = []
     @Published var loading = false
     @Published var errorMessage: String?
 
@@ -18,6 +20,9 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// 화면에 보여줄 로그인 정보 (예전 아이디 계정은 아이디)
+    var loginLabel: String { session?.loginId ?? "" }
+
     func signIn(loginId: String, password: String) async throws {
         let s = try await FirebaseREST.signIn(loginId: loginId, password: password)
         save(s)
@@ -28,25 +33,90 @@ final class AppModel: ObservableObject {
         session = nil
         userName = ""
         memos = []
+        meetings = []
+        schedules = []
         UserDefaults.standard.removeObject(forKey: storeKey)
     }
 
+    /// 이름·메모·회의록·일정을 모두 새로 불러온다
     func reload() async {
-        guard var s = session else { return }
         loading = true
         errorMessage = nil
         defer { loading = false }
         do {
-            s = try await FirebaseREST.refreshed(s)
-            save(s)
-            let name = try await FirebaseREST.profileName(s)
+            let s = try await validSession()
+            async let name = FirebaseREST.profileName(s)
+            async let m = FirebaseREST.memos(s)
+            async let mt = FirebaseREST.meetings(s)
+            async let sc = FirebaseREST.schedules(s)
+            let n = try await name
             // 이름이 없으면 이메일 대신 "회원" (안드로이드 앱과 같은 규칙)
-            userName = name?.isEmpty == false ? name! : (s.loginId.contains("@") ? "회원" : s.loginId)
-            memos = try await FirebaseREST.memos(s)
+            userName = (n?.isEmpty == false) ? n! : (s.loginId.contains("@") ? "회원" : s.loginId)
+            memos = try await m
+            meetings = try await mt
+            schedules = try await sc
         } catch {
-            errorMessage = error.localizedDescription
-            if error.localizedDescription.contains("다시 로그인") { signOut() }
+            handle(error)
         }
+    }
+
+    // MARK: 메모
+
+    func addMemo(_ text: String) async -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return false }
+        do {
+            let s = try await validSession()
+            let memo = try await FirebaseREST.addMemo(s, text: t)
+            memos.insert(memo, at: 0)
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    func deleteMemo(_ memo: Memo) async {
+        do {
+            let s = try await validSession()
+            try await FirebaseREST.deleteMemo(s, id: memo.id)
+            memos.removeAll { $0.id == memo.id }
+        } catch {
+            handle(error)
+        }
+    }
+
+    // MARK: 일정
+
+    func toggleDone(_ item: Schedule) async {
+        guard let i = schedules.firstIndex(where: { $0.id == item.id }) else { return }
+        let newValue = !schedules[i].done
+        schedules[i].done = newValue
+        do {
+            let s = try await validSession()
+            try await FirebaseREST.setScheduleDone(s, id: item.id, done: newValue)
+        } catch {
+            if let j = schedules.firstIndex(where: { $0.id == item.id }) { schedules[j].done = !newValue }
+            handle(error)
+        }
+    }
+
+    func items(on day: Date) -> [Schedule] {
+        schedules.filter { Calendar.current.isDate($0.startAt, inSameDayAs: day) }
+    }
+
+    // MARK: 내부
+
+    private func validSession() async throws -> Session {
+        guard let s = session else { throw AppError(message: "로그인이 필요해요.") }
+        let fresh = try await FirebaseREST.refreshed(s)
+        save(fresh)
+        return fresh
+    }
+
+    private func handle(_ error: Error) {
+        errorMessage = error.localizedDescription
+        if error.localizedDescription.contains("다시 로그인") { signOut() }
     }
 
     private func save(_ s: Session) {

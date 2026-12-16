@@ -32,6 +32,24 @@ struct Memo: Identifiable {
     let createdAt: Date
 }
 
+struct Meeting: Identifiable {
+    let id: String
+    let title: String
+    let transcript: String
+    let summary: String?
+    let durationSec: Int
+    let createdAt: Date
+}
+
+struct Schedule: Identifiable {
+    let id: String
+    let title: String
+    let note: String
+    let startAt: Date
+    let remindBeforeMin: Int
+    var done: Bool
+}
+
 enum FirebaseREST {
 
     // MARK: 로그인
@@ -104,19 +122,109 @@ enum FirebaseREST {
 
     /// 내 메모 (최신순)
     static func memos(_ s: Session) async throws -> [Memo] {
-        let json = try await get(
-            "users/\(s.uid)/memos",
-            query: [URLQueryItem(name: "orderBy", value: "createdAt desc"), URLQueryItem(name: "pageSize", value: "300")],
-            session: s
-        )
-        let docs = json?["documents"] as? [[String: Any]] ?? []
-        return docs.compactMap { doc in
-            guard let name = doc["name"] as? String, let f = doc["fields"] as? [String: Any] else { return nil }
-            let text = (f["text"] as? [String: Any])?["stringValue"] as? String ?? ""
-            let ms = Double((f["createdAt"] as? [String: Any])?["integerValue"] as? String ?? "0") ?? 0
-            return Memo(id: String(name.split(separator: "/").last ?? ""), text: text,
-                        createdAt: Date(timeIntervalSince1970: ms / 1000))
+        try await list(s, "memos", orderBy: "createdAt desc").map { (id, f) -> Memo in
+            Memo(id: id, text: str(f["text"]), createdAt: date(f["createdAt"]))
         }
+    }
+
+    /// 내 회의록 (최신순)
+    static func meetings(_ s: Session) async throws -> [Meeting] {
+        try await list(s, "meetings", orderBy: "createdAt desc").map { (id, f) -> Meeting in
+            let summary = str(f["summary"])
+            return Meeting(id: id, title: str(f["title"]), transcript: str(f["transcript"]),
+                           summary: summary.isEmpty ? nil : summary,
+                           durationSec: Int(int(f["durationSec"])), createdAt: date(f["createdAt"]))
+        }
+    }
+
+    /// 내 일정 (시간순)
+    static func schedules(_ s: Session) async throws -> [Schedule] {
+        try await list(s, "schedules", orderBy: "startAt").map { (id, f) -> Schedule in
+            Schedule(id: id, title: str(f["title"]), note: str(f["note"]), startAt: date(f["startAt"]),
+                     remindBeforeMin: Int(int(f["remindBeforeMin"], default: 10)), done: bool(f["done"]))
+        }
+    }
+
+    // MARK: Firestore 쓰기 (안드로이드 앱과 같은 필드 형식)
+
+    /// 안드로이드와 같은 방식의 문서 ID (밀리초 × 1000 + 난수)
+    static func newId() -> String {
+        String(Int64(Date().timeIntervalSince1970 * 1000) * 1000 + Int64.random(in: 0..<1000))
+    }
+
+    static func addMemo(_ s: Session, text: String) async throws -> Memo {
+        let id = newId()
+        let now = Date()
+        _ = try await send(s, method: "PATCH", path: "users/\(s.uid)/memos/\(id)", body: [
+            "fields": [
+                "text": ["stringValue": text],
+                "createdAt": ["integerValue": String(Int64(now.timeIntervalSince1970 * 1000))],
+                "updatedAt": ["nullValue": NSNull()],
+            ] as [String: Any],
+        ])
+        return Memo(id: id, text: text, createdAt: now)
+    }
+
+    static func deleteMemo(_ s: Session, id: String) async throws {
+        _ = try await send(s, method: "DELETE", path: "users/\(s.uid)/memos/\(id)")
+    }
+
+    static func setScheduleDone(_ s: Session, id: String, done: Bool) async throws {
+        _ = try await send(s, method: "PATCH", path: "users/\(s.uid)/schedules/\(id)",
+                           query: [URLQueryItem(name: "updateMask.fieldPaths", value: "done")],
+                           body: ["fields": ["done": ["booleanValue": done]]])
+    }
+
+    // MARK: Firestore 공통 도우미
+
+    private static func list(_ s: Session, _ collection: String, orderBy: String) async throws -> [(String, [String: Any])] {
+        var out: [(String, [String: Any])] = []
+        var page: String? = nil
+        repeat {
+            var q = [URLQueryItem(name: "orderBy", value: orderBy), URLQueryItem(name: "pageSize", value: "300")]
+            if let page { q.append(URLQueryItem(name: "pageToken", value: page)) }
+            let json = try await get("users/\(s.uid)/\(collection)", query: q, session: s)
+            for doc in json?["documents"] as? [[String: Any]] ?? [] {
+                guard let name = doc["name"] as? String else { continue }
+                out.append((String(name.split(separator: "/").last ?? ""), doc["fields"] as? [String: Any] ?? [:]))
+            }
+            page = json?["nextPageToken"] as? String
+        } while page != nil
+        return out
+    }
+
+    private static func str(_ v: Any?) -> String {
+        ((v as? [String: Any])?["stringValue"] as? String) ?? ""
+    }
+    private static func int(_ v: Any?, default d: Int64 = 0) -> Int64 {
+        guard let m = v as? [String: Any] else { return d }
+        if let s = m["integerValue"] as? String, let n = Int64(s) { return n }
+        if let x = m["doubleValue"] as? Double { return Int64(x) }
+        return d
+    }
+    private static func bool(_ v: Any?) -> Bool {
+        ((v as? [String: Any])?["booleanValue"] as? Bool) ?? false
+    }
+    private static func date(_ v: Any?) -> Date {
+        Date(timeIntervalSince1970: Double(int(v)) / 1000)
+    }
+
+    private static func send(_ s: Session, method: String, path: String,
+                             query: [URLQueryItem] = [], body: [String: Any]? = nil) async throws -> [String: Any]? {
+        var comps = URLComponents(string: FirebaseConfig.firestoreBase + path)!
+        if !query.isEmpty { comps.queryItems = query }
+        var req = URLRequest(url: comps.url!)
+        req.httpMethod = method
+        req.setValue("Bearer \(s.idToken)", forHTTPHeaderField: "Authorization")
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 401 || code == 403 { throw AppError(message: "로그인이 만료됐어요. 다시 로그인해 주세요.") }
+        guard (200..<300).contains(code) else { throw AppError(message: "저장하지 못했어요. (\(code))") }
+        return data.isEmpty ? nil : (try? JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
     // MARK: 공통

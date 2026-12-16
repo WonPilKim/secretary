@@ -10,7 +10,7 @@ struct MalbiseoApp: App {
                 if model.session == nil {
                     LoginView()
                 } else {
-                    MemoListView()
+                    MainTabView()
                 }
             }
             .environmentObject(model)
