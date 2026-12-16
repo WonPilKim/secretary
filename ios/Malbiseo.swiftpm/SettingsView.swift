@@ -12,6 +12,9 @@ struct SettingsTabView: View {
     @AppStorage(Reminders.dayBeforeKey) private var dayBefore = true
     @AppStorage(WakeListener.enabledKey) private var wakeOn = false
 
+    /// 아이패드에 최신 파일이 들어갔는지 확인용 (zip 을 새로 보낼 때마다 올린다)
+    static let build = "1216-7"
+
     private let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1"
 
     var body: some View {
@@ -103,7 +106,7 @@ struct SettingsTabView: View {
                 HStack {
                     Text("버전")
                     Spacer()
-                    Text(version).foregroundColor(.subText)
+                    Text("\(version) (빌드 \(Self.build))").foregroundColor(.subText)
                 }
                 .padding(.vertical, 12)
             }

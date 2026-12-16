@@ -417,6 +417,8 @@ struct AssistantView: View {
         if awaitingMemo {
             awaitingMemo = false
             if matches(cmd, Self.no) { return "메모를 취소했어요." }
+            // "무엇을 메모할까요?" 다음에 "메모 내용 알려줘"처럼 물으면 저장하지 않고 답한다
+            if !saveIntent, let q = memoQuery(cmd) { return answerMemos(q) }
             return await saveMemo(cmd)
         }
         if let p = pendingSchedule {

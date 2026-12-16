@@ -15,6 +15,8 @@ Mac 없이 **iPad의 Swift Playgrounds**에서도 빌드할 수 있게 만들었
 - 권한: 마이크, 음성 인식 (Package.swift capabilities)
 
 ## iPad에서 열기
+
+> 설정 화면 맨 아래 "버전 (빌드 …)"로 최신 파일이 실행 중인지 확인할 수 있습니다.
 1. App Store에서 **Swift Playgrounds** 설치 (무료)
 2. `Malbiseo.swiftpm.zip` 을 iPad의 **파일** 앱에 저장 → 눌러서 압축 풀기
 3. 풀린 **Malbiseo.swiftpm** 을 누르면 Swift Playgrounds 에서 열림
