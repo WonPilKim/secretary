@@ -116,6 +116,11 @@ struct AssistantView: View {
         .background(Color.appBackground.ignoresSafeArea())
         .onAppear {
             speech.onFinal = { text in send(text, byVoice: true) }
+            // "… 저장"으로 끝나면 바로 보내고, 일정이면 확인 없이 저장한다
+            speech.onSaveWord = { text in
+                if text.isEmpty { send("저장", byVoice: true) }   // 확인 질문에 "저장" = 네
+                else { send(text, byVoice: true, autoSave: true) }
+            }
             if model.chat.isEmpty {
                 model.chat.append(ChatMessage(text: greetingText(), fromUser: false))
             }
@@ -154,13 +159,18 @@ struct AssistantView: View {
     }
 
     /// byVoice: 마이크로 말한 명령인지. 설정에 따라 답변을 소리로 읽어준다
-    private func send(_ raw: String, byVoice: Bool = false) {
+    /// autoSave: 마침말 "저장"으로 끝난 말. 일정 추가면 확인 없이 바로 저장한다
+    private func send(_ raw: String, byVoice: Bool = false, autoSave: Bool = false) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         input = ""
         model.chat.append(ChatMessage(text: text, fromUser: true))
         Task {
-            let reply = await handle(text)
+            var reply = await handle(text)
+            if autoSave, let p = pendingSchedule {
+                pendingSchedule = nil
+                reply = await saveAndReply(p)
+            }
             model.chat.append(ChatMessage(text: reply, fromUser: false))
             if speakReplies && (byVoice || speakTyped) { Speaker.shared.speak(reply) }
         }
@@ -295,6 +305,8 @@ struct AssistantView: View {
         • "오늘 일정" / "내일 일정"
         • "회의 시작"
         • "지금 몇 시야"
+        말 끝에 "저장"이라고 하면 바로 끝나고 저장돼요.
+        (예: "내일 오후 3시 치과 일정 추가 저장")
         """
     }
 }

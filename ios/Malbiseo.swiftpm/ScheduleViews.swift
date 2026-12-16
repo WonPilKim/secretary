@@ -176,7 +176,7 @@ struct ScheduleEditView: View {
                     }
                     if let e = speech.errorMessage { Text(e).font(.footnote).foregroundColor(.red) }
                 } footer: {
-                    Text("🎤 버튼을 누르고 말하면 제목이 입력돼요. 다 말한 뒤 ■ 버튼을 누르세요.")
+                    Text("🎤 버튼을 누르고 말하면 제목이 입력돼요. 끝에 \"저장\"이라고 말하면 바로 저장돼요. (예: \"치과 예약 저장\")")
                 }
 
                 Section {
@@ -217,7 +217,14 @@ struct ScheduleEditView: View {
                 Text("이 일정을 삭제할까요?")
             }
         }
-        .onAppear { speech.onFinal = { text in title = text } }
+        .onAppear {
+            speech.onFinal = { text in title = text }
+            // "… 저장"으로 끝나면 제목을 넣고 바로 저장
+            speech.onSaveWord = { text in
+                if !text.isEmpty { title = text }
+                Task { await save() }
+            }
+        }
         .onDisappear { speech.stop() }
     }
 

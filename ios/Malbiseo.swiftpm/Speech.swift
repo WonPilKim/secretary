@@ -47,6 +47,13 @@ final class SpeechRecorder: ObservableObject {
 
     /// 한 문장(구간)이 확정될 때마다 호출
     var onFinal: (String) -> Void = { _ in }
+    /// 한 번 듣기(continuous = false)에서 마지막에 "저장"이라고 말하면 바로 듣기를 끝내고,
+    /// "저장"을 뺀 내용(비어 있을 수 있음)으로 호출한다. 없으면 onFinal 로 넘긴다.
+    var onSaveWord: ((String) -> Void)?
+
+    /// 끝맺음 말: "… 저장", "저장해", "저장해 줘" (끝에 붙은 문장부호 허용)
+    private static let saveWord = "\\s*저장(\\s*해(\\s*줘)?|하기|해요)?\\s*[.!?。]*\\s*$"
+    private var saveCheck = 0
 
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "ko-KR"))
     private let engine = AVAudioEngine()
@@ -142,7 +149,19 @@ final class SpeechRecorder: ObservableObject {
     private func handle(text: String?, isFinal: Bool, failed: Bool, session s: Int) {
         guard s == session else { return }
         if let text, !text.isEmpty { partial = text }
+        if !continuous && listening && endsWithSaveWord(partial) {
+            // "저장소…"처럼 말이 이어질 수 있어 0.6초 동안 그대로면 끝낸다
+            saveCheck += 1
+            let c = saveCheck
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                guard let self, c == self.saveCheck, s == self.session, self.listening,
+                      self.endsWithSaveWord(self.partial) else { return }
+                self.finishBySaveWord()
+            }
+        }
         guard isFinal || failed else { return }
+        if !continuous && endsWithSaveWord(partial) { finishBySaveWord(); return }
 
         let hadText = !partial.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         finalizePartial()
@@ -158,6 +177,22 @@ final class SpeechRecorder: ObservableObject {
             }
             cleanup()
         }
+    }
+
+    private func endsWithSaveWord(_ t: String) -> Bool {
+        t.range(of: Self.saveWord, options: .regularExpression) != nil
+    }
+
+    /// 마침말 "저장"으로 끝내기: 바로 듣기를 멈추고 "저장"을 뺀 내용을 넘긴다
+    private func finishBySaveWord() {
+        let text = partial.replacingOccurrences(of: Self.saveWord, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        partial = ""
+        listening = false
+        restartTimer?.invalidate()
+        if engine.isRunning { engine.stop(); engine.inputNode.removeTap(onBus: 0) }
+        cleanup()
+        if let onSaveWord { onSaveWord(text) } else if !text.isEmpty { onFinal(text) }
     }
 
     private func finalizePartial() {
