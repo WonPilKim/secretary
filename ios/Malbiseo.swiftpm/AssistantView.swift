@@ -32,12 +32,19 @@ struct AssistantView: View {
     @State private var awaitingMemo = false
     /// 이번 말이 "… 저장"으로 끝났는지 (그러면 메모를 묻는 말이 아니라 저장으로 본다)
     @State private var saveIntent = false
+    /// 말로 지우기: 몇 번째를 지울지 고르는 중 / 지울지 확인하는 중
+    @State private var pendingDelete: DeleteTarget?
     /// 혹시 다시 켜지지 못한 경우를 위한 확인 (3초마다)
     private let wakeTick = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
 
     private let quickCommands = ["오늘 일정", "내일 일정", "회의 시작", "메모", "지금 몇 시야"]
     /// 확인 질문 중에는 "네" / "아니요" 버튼을 보여준다 (키보드 없이도 답할 수 있게)
-    private var chips: [String] { pendingSchedule != nil ? ["네", "아니요"] : quickCommands }
+    private var chips: [String] {
+        if let d = pendingDelete {
+            return d.choosing ? (1...min(d.ids.count, 6)).map { "\($0)번" } + ["전체", "취소"] : ["네", "아니요"]
+        }
+        return pendingSchedule != nil ? ["네", "아니요"] : quickCommands
+    }
 
     private var today: [Schedule] { model.items(on: Date()) }
     private var next: Schedule? { today.first { !$0.done && $0.startAt >= Date() } }
@@ -245,7 +252,7 @@ struct AssistantView: View {
             model.chat.append(ChatMessage(text: reply, fromUser: false))
             busy = false
             // 비서가 되물었으면(“추가할까요?”, “무엇을 메모할까요?”) 다음 대답은 "말비서" 없이 듣는다
-            let followUp = byVoice && (pendingSchedule != nil || askingTitleFor != nil || awaitingMemo)
+            let followUp = byVoice && (pendingSchedule != nil || askingTitleFor != nil || awaitingMemo || pendingDelete != nil)
             if speakReplies && (byVoice || speakTyped) {
                 wake.stop()
                 Speaker.shared.speak(reply) { resumeWake(followUp: followUp) }   // 다 읽고 나서 다시 듣는다
@@ -336,6 +343,175 @@ struct AssistantView: View {
         return await model.addMemo(content) ? "메모했어요: \"\(content)\"" : "메모를 저장하지 못했어요. 잠시 후 다시 시도해 주세요."
     }
 
+    // MARK: 말로 지우기 (일정은 그날 일정, 메모는 등록일 기준)
+
+    struct DeleteTarget {
+        enum Kind { case schedule, memo }
+        let kind: Kind
+        let ids: [String]
+        let labels: [String]
+        let when: String
+        var choosing: Bool   // true: 몇 번째를 지울지 고르는 중, false: 네/아니요 확인
+    }
+
+    private static let deleteWords = "(삭제|지워|지우|없애|빼\\s*줘|취소\\s*해)"
+    private static let allWords = "(전체|전부|모두|몽땅|^\\s*다(?=$|\\s|[.!요])|다\\s*(지워|지우|삭제))"
+    private static let deleteNoise: Set<String> = ["삭제", "삭제해", "삭제해줘", "삭제하기", "지워", "지워줘", "지우기", "지워요", "없애", "없애줘",
+        "빼줘", "취소", "취소해", "취소해줘", "해줘", "줘", "좀", "일정", "스케줄", "약속", "메모", "전체", "전부", "모두", "다", "마지막",
+        "방금", "어제", "그제", "그저께", "등록한", "저장한", "쓴", "적은", "거", "것", "있는", "들어간", "관련", "관련된"]
+    private static let ordinal = "(\\d{1,2}|첫|한|하나|두|둘|세|셋|네|넷|다섯|여섯|일곱|여덟|아홉|열|일|이|삼|사|오|육|칠|팔|구|십)\\s*(?:번\\s*째|번째|번|째)"
+    private static let ordMap: [String: Int] = ["첫": 1, "한": 1, "하나": 1, "일": 1, "두": 2, "둘": 2, "이": 2, "세": 3, "셋": 3, "삼": 3,
+        "네": 4, "넷": 4, "사": 4, "다섯": 5, "오": 5, "여섯": 6, "육": 6, "일곱": 7, "칠": 7, "여덟": 8, "팔": 8, "아홉": 9, "구": 9,
+        "열": 10, "십": 10]
+
+    private func startDelete(_ cmd: String) -> String? {
+        guard matches(cmd, Self.deleteWords) else { return nil }
+        let isMemo = cmd.contains("메모")
+        let isSchedule = ["일정", "스케줄", "약속", "미팅", "예약"].contains { cmd.contains($0) }
+        guard isMemo || isSchedule else { return nil }
+        let all = matches(cmd, Self.allWords)
+        let r = ScheduleParser.parse(cmd)
+        let kw = deleteKeyword(r.title ?? "")
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+
+        if isMemo {
+            // 메모는 등록한 날짜 기준. 날짜도 찾을 말도 없으면 오늘 등록한 메모
+            var day = memoDay(cmd, parsed: r.day)
+            let last = cmd.contains("마지막") || cmd.contains("방금")
+            if day == nil && kw.isEmpty && !last { day = today }
+            var list = model.memos
+            if let day { list = list.filter { cal.isDate($0.createdAt, inSameDayAs: day) } }
+            if !kw.isEmpty { list = list.filter { textHas($0.text, kw) } }
+            list = last ? Array(list.prefix(1)) : list.sorted { $0.createdAt < $1.createdAt }
+            let when = day.map { Fmt.date.string(from: $0) } ?? ""
+            let labels = list.map { m -> String in
+                let text = m.text.count > 30 ? String(m.text.prefix(30)) + "…" : m.text
+                let at = day == nil ? "\(Fmt.date.string(from: m.createdAt)) \(Fmt.time.string(from: m.createdAt))" : Fmt.time.string(from: m.createdAt)
+                return "\"\(text)\" (\(at))"
+            }
+            return offerDelete(.memo, ids: list.map { $0.id }, labels: labels, when: when, all: all)
+        }
+
+        // 일정: 말한 날(없으면 오늘)의 일정. 시간·제목을 말하면 그것만
+        let day = r.day ?? today
+        var list = model.items(on: day).sorted { $0.startAt < $1.startAt }
+        if let h = r.hour {
+            list = list.filter {
+                cal.component(.hour, from: $0.startAt) == h && (r.minute == nil || cal.component(.minute, from: $0.startAt) == r.minute)
+            }
+        }
+        var when = Fmt.date.string(from: day)
+        if !kw.isEmpty {
+            list = list.filter { textHas($0.title, kw) }
+            // 날짜를 안 말했으면 앞으로의 일정에서 찾는다 ("치과 일정 취소해 줘")
+            if list.isEmpty && r.day == nil {
+                list = model.schedules.filter { $0.startAt >= today && textHas($0.title, kw) }.sorted { $0.startAt < $1.startAt }
+                when = ""
+            }
+        }
+        let labels = list.map { s in
+            (when.isEmpty ? "\(Fmt.date.string(from: s.startAt)) " : "") + "\(Fmt.time.string(from: s.startAt)) \(s.title)"
+        }
+        return offerDelete(.schedule, ids: list.map { $0.id }, labels: labels, when: when, all: all)
+    }
+
+    private func offerDelete(_ kind: DeleteTarget.Kind, ids: [String], labels: [String], when: String, all: Bool) -> String {
+        let noun = kind == .memo ? "메모" : "일정"
+        let subj = kind == .memo ? "메모가" : "일정이"
+        let obj = kind == .memo ? "메모를" : "일정을"
+        let head = when.isEmpty ? "" : "\(when) "
+        guard !ids.isEmpty else {
+            return when.isEmpty ? "지울 \(noun)를 찾지 못했어요." : "\(when)에는 지울 \(subj) 없어요."
+        }
+        if ids.count == 1 {
+            pendingDelete = DeleteTarget(kind: kind, ids: ids, labels: labels, when: when, choosing: false)
+            return "\(head)\(labels[0]) \(obj) 지울까요?"
+        }
+        if all {
+            pendingDelete = DeleteTarget(kind: kind, ids: ids, labels: labels, when: when, choosing: false)
+            return "\(head)\(noun) \(ids.count)개를 모두 지울까요?"
+        }
+        pendingDelete = DeleteTarget(kind: kind, ids: ids, labels: labels, when: when, choosing: true)
+        var t = "\(head)\(subj) \(ids.count)개 있어요."
+        for (i, l) in labels.enumerated() { t += "\n\(i + 1). \(l)" }
+        return t + "\n몇 번째를 지울까요? 다 지우려면 \"전체\"라고 말씀해 주세요."
+    }
+
+    private func doDelete(_ d: DeleteTarget, _ idx: [Int]) async -> String {
+        let ids = idx.map { d.ids[$0] }
+        for id in ids {
+            switch d.kind {
+            case .schedule: if let s = model.schedules.first(where: { $0.id == id }) { await model.deleteSchedule(s) }
+            case .memo: if let m = model.memos.first(where: { $0.id == id }) { await model.deleteMemo(m) }
+            }
+        }
+        let left = ids.filter { id in d.kind == .memo ? model.memos.contains { $0.id == id } : model.schedules.contains { $0.id == id } }
+        let noun = d.kind == .memo ? "메모" : "일정"
+        if !left.isEmpty { return "\(noun) \(left.count)개를 지우지 못했어요. 잠시 후 다시 시도해 주세요." }
+        if ids.count == 1 { return "\(d.labels[idx[0]]) \(d.kind == .memo ? "메모를" : "일정을") 지웠어요." }
+        return "\(noun) \(ids.count)개를 지웠어요."
+    }
+
+    /// 메모 등록일: "어제", "그저께", "12월 3일", "월요일"(지난) — 말하지 않으면 nil
+    private func memoDay(_ cmd: String, parsed: Date?) -> Date? {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        if cmd.contains("그저께") || cmd.contains("그제") { return cal.date(byAdding: .day, value: -2, to: today) }
+        if cmd.contains("어제") { return cal.date(byAdding: .day, value: -1, to: today) }
+        guard var d = parsed else { return nil }
+        if d > today {   // 메모는 지난 날짜로 본다
+            if cmd.contains("요일") { d = cal.date(byAdding: .day, value: -7, to: d) ?? d }
+            else if cmd.contains("월") { d = cal.date(byAdding: .year, value: -1, to: d) ?? d }
+            else { d = cal.date(byAdding: .month, value: -1, to: d) ?? d }
+        }
+        return d
+    }
+
+    /// 지울 대상을 찾을 말 ("치과 일정 지워줘" → "치과")
+    private func deleteKeyword(_ raw: String) -> String {
+        var keep: [String] = []
+        for part in raw.split(separator: " ").map(String.init) {
+            var w = part.trimmingCharacters(in: CharacterSet(charactersIn: ",.?!\"'"))
+            if Self.deleteNoise.contains(w) { continue }
+            for p in Self.particles where w.hasSuffix(p) {
+                let base = String(w.dropLast(p.count))
+                if Self.deleteNoise.contains(base) || base.count >= 2 { w = base; break }
+            }
+            if w.isEmpty || Self.deleteNoise.contains(w) || matches(w, Self.deleteWords) { continue }
+            keep.append(w)
+        }
+        return keep.joined(separator: " ")
+    }
+
+    private func textHas(_ text: String, _ kw: String) -> Bool {
+        text.replacingOccurrences(of: " ", with: "").localizedCaseInsensitiveContains(kw.replacingOccurrences(of: " ", with: ""))
+    }
+
+    /// "2번", "두 번째", "1번 3번" → [2], [1, 3]
+    private func pickNumbers(_ text: String) -> [Int] {
+        var out: [Int] = []
+        func add(_ n: Int) { if !out.contains(n) { out.append(n) } }
+        if let re = try? NSRegularExpression(pattern: Self.ordinal) {
+            for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                if let r = Range(m.range(at: 1), in: text) {
+                    let w = String(text[r])
+                    if let n = Int(w) ?? Self.ordMap[w] { add(n) }
+                }
+            }
+        }
+        if out.isEmpty, let re = try? NSRegularExpression(pattern: "\\d{1,2}") {
+            for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                if let r = Range(m.range, in: text), let n = Int(text[r]) { add(n) }
+            }
+        }
+        if out.isEmpty {
+            let w = text.trimmingCharacters(in: CharacterSet(charactersIn: " .!?요"))
+            if let n = ["하나": 1, "둘": 2, "셋": 3, "넷": 4, "다섯": 5][w] { add(n) }
+        }
+        return out
+    }
+
     // MARK: "말비서" 호출
 
     /// 조건이 맞으면 호출 듣기를 (다시) 시작한다
@@ -414,6 +590,23 @@ struct AssistantView: View {
     }
 
     private func handle(_ cmd: String) async -> String {
+        // ── 말로 지우기 이어가기: "2번", "전체", "네" ──
+        if let d = pendingDelete {
+            pendingDelete = nil
+            if matches(cmd, Self.no) { return "지우지 않았어요." }
+            if d.choosing {
+                if matches(cmd, Self.allWords) { return await doDelete(d, Array(d.ids.indices)) }
+                let nums = pickNumbers(cmd).filter { (1...d.ids.count).contains($0) }
+                if !nums.isEmpty { return await doDelete(d, nums.map { $0 - 1 }) }
+                if cmd.count <= 10 {
+                    pendingDelete = d
+                    return "몇 번째인지 못 알아들었어요. \"1번\"처럼 번호를 말하거나 \"전체\", \"취소\"라고 말씀해 주세요."
+                }
+            } else if cmd.count <= 15 && (matches(cmd, Self.yes) || matches(cmd, Self.allWords) || matches(cmd, "^\\s*(지워|삭제)")) {
+                return await doDelete(d, Array(d.ids.indices))
+            }
+            // 그 밖의 말은 새 명령으로 처리
+        }
         // ── 일정 추가 대화 이어가기 ──
         if let at = askingTitleFor {
             askingTitleFor = nil
@@ -435,6 +628,9 @@ struct AssistantView: View {
             if cmd.count <= 15 && matches(cmd, Self.no) { return "일정 추가를 취소했어요." }
             // 그 밖의 말은 새 명령으로 처리
         }
+
+        // 말로 지우기: "오늘 일정 삭제", "내일 3시 치과 일정 지워줘", "어제 메모 삭제"
+        if !saveIntent, let r = startDelete(cmd) { return r }
 
         // 메모 묻기: "메모 내용 알려줘", "최근 메모 읽어줘", "우유 들어간 메모 찾아줘"
         if !saveIntent, let q = memoQuery(cmd) { return answerMemos(q) }
