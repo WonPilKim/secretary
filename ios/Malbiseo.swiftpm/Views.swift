@@ -1,9 +1,8 @@
 import SwiftUI
 
-private let brand = Color(red: 0.31, green: 0.27, blue: 0.90)
 
 // MARK: - 로그인
-// iPad 기본 입력 양식(Form)으로 구성: 키보드 인식이 가장 안정적이다.
+// 안드로이드 로그인 화면처럼: 가운데 정렬, 입력칸·버튼이 같은 폭
 
 struct LoginView: View {
     @EnvironmentObject var model: AppModel
@@ -14,61 +13,64 @@ struct LoginView: View {
     @State private var showReset = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    VStack(spacing: 8) {
-                        Text("말")
-                            .font(.system(size: 40, weight: .black))
-                            .foregroundColor(.white)
-                            .frame(width: 76, height: 76)
-                            .background(brand)
-                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        Text("말비서").font(.title2.bold())
-                        Text("말하면, 정리됩니다.").font(.subheadline).foregroundColor(.secondary)
+        ScrollView {
+            VStack(spacing: 16) {
+                // 로고
+                VStack(spacing: 10) {
+                    Text("말")
+                        .font(.system(size: 44, weight: .black))
+                        .foregroundColor(.white)
+                        .frame(width: 88, height: 88)
+                        .background(Color.brand)
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    Text("말비서").font(.title.bold())
+                    Text("말하면, 정리됩니다.").font(.subheadline).foregroundColor(.subText)
+                }
+                .padding(.top, 56)
+                .padding(.bottom, 12)
+
+                // 입력칸 (같은 폭, 같은 모양)
+                VStack(spacing: 10) {
+                    LoginField(placeholder: "이메일 (예전 아이디 계정은 아이디)", text: $loginId, secure: false)
+                    LoginField(placeholder: "비밀번호", text: $password, secure: true)
+                }
+
+                if let error {
+                    Text(error).font(.footnote).foregroundColor(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                // 로그인 버튼 (입력칸과 같은 폭)
+                Button {
+                    Task { await signIn() }
+                } label: {
+                    HStack(spacing: 8) {
+                        if busy { ProgressView().tint(.white) }
+                        Text(busy ? "로그인 중…" : "로그인").font(.headline)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .listRowBackground(Color.clear)
+                    .frame(height: 54)
+                    .background(Color.brand)
+                    .foregroundColor(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
+                .disabled(busy)
 
-                Section {
-                    TextField("이메일 (예전 아이디 계정은 아이디)", text: $loginId)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    SecureField("비밀번호", text: $password)
-                } header: {
-                    Text("말비서 계정")
-                } footer: {
-                    if let error {
-                        Text(error).foregroundColor(.red)
-                    } else {
-                        Text("말비서 안드로이드 앱과 같은 계정으로 로그인하세요.")
-                    }
-                }
+                Button("비밀번호를 잊으셨나요?") { showReset = true }
+                    .font(.subheadline)
+                    .foregroundColor(.brand)
 
-                Section {
-                    Button {
-                        Task { await signIn() }
-                    } label: {
-                        HStack {
-                            Spacer()
-                            if busy { ProgressView() }
-                            Text(busy ? "로그인 중…" : "로그인").bold()
-                            Spacer()
-                        }
-                    }
-                    .disabled(busy)
-
-                    Button("비밀번호를 잊으셨나요?") { showReset = true }
-                        .font(.footnote)
-                        .frame(maxWidth: .infinity)
-                }
+                Text("말비서 안드로이드 앱과 같은 계정으로 로그인하세요.\n키보드가 안 되면 다른 앱에서 복사해 길게 눌러 붙여넣을 수 있어요.")
+                    .font(.footnote)
+                    .foregroundColor(.subText)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 4)
             }
-            .navigationTitle("로그인")
-            .navigationBarTitleDisplayMode(.inline)
+            .padding(.horizontal, 24)
+            .frame(maxWidth: 440)
+            .frame(maxWidth: .infinity)
         }
+        .background(Color.appBackground.ignoresSafeArea())
         .sheet(isPresented: $showReset) { ResetPasswordView(prefill: loginId) }
     }
 
@@ -82,6 +84,31 @@ struct LoginView: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// 로그인 입력칸: 흰 카드 + 테두리, 높이 54 (버튼과 같은 높이)
+struct LoginField: View {
+    let placeholder: String
+    @Binding var text: String
+    let secure: Bool
+
+    var body: some View {
+        Group {
+            if secure {
+                SecureField(placeholder, text: $text)
+            } else {
+                TextField(placeholder, text: $text)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 54)
+        .background(Color.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.cardBorder, lineWidth: 1))
     }
 }
 
