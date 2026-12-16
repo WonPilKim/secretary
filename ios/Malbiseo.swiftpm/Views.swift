@@ -11,6 +11,9 @@ struct LoginView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var showReset = false
+    @FocusState private var focus: Field?
+
+    private enum Field { case id, password }
 
     var body: some View {
         ScrollView {
@@ -28,20 +31,28 @@ struct LoginView: View {
                 .padding(.top, 48)
 
                 VStack(spacing: 12) {
+                    // 자동 완성(AutoFill) 말풍선이 입력을 가로채는 경우가 있어 textContentType 은 쓰지 않는다
                     TextField("이메일", text: $loginId)
-                        .textContentType(.username)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .submitLabel(.next)
+                        .focused($focus, equals: .id)
+                        .onSubmit { focus = .password }
                         .padding(14)
                         .background(Color(.secondarySystemBackground))
                         .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(TapGesture().onEnded { focus = .id })
                     SecureField("비밀번호", text: $password)
-                        .textContentType(.password)
+                        .submitLabel(.go)
+                        .focused($focus, equals: .password)
+                        .onSubmit { Task { await signIn() } }
                         .padding(14)
                         .background(Color(.secondarySystemBackground))
                         .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .onSubmit { Task { await signIn() } }
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(TapGesture().onEnded { focus = .password })
                 }
 
                 if let error {
