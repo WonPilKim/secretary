@@ -59,6 +59,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -117,11 +122,13 @@ fun ChatScreen(onNavigate: (String) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     val muter = remember { BeepMuter(context) }
     val view = LocalView.current
+    val focusManager = LocalFocusManager.current
     lateinit var speech: SpeechController
     lateinit var wake: SpeechController
 
     /** 마이크 한 번 듣기 (호출어 듣기는 먼저 끈다 — 마이크는 하나만 쓸 수 있다) */
     fun listenOnce() {
+        focusManager.clearFocus()
         wake.release()
         muter.unmute()
         app.speaker.stop()
@@ -296,7 +303,14 @@ fun ChatScreen(onNavigate: (String) -> Unit) {
 
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.weight(1f).fillMaxWidth()
+                // 대화 내용을 누르거나 밀면 키보드를 내린다 (말풍선 다시 읽기는 그대로)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        focusManager.clearFocus()
+                    }
+                },
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

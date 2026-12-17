@@ -14,6 +14,8 @@ struct AssistantView: View {
     @EnvironmentObject var model: AppModel
     @Binding var tab: AppTab
     @State private var input = ""
+    /// 입력창 키보드: 대화 내용을 누르거나 위로 밀면 내린다
+    @FocusState private var inputFocused: Bool
     @StateObject private var speech = SpeechRecorder()
     @AppStorage(Speaker.speakRepliesKey) private var speakReplies = true
     @AppStorage(Speaker.speakTypedKey) private var speakTyped = false
@@ -72,6 +74,9 @@ struct AssistantView: View {
                     .frame(maxWidth: 900)
                     .frame(maxWidth: .infinity)
                 }
+                .scrollDismissesKeyboard(.interactively)
+                // 대화 내용을 누르면 키보드를 내린다 (말풍선 다시 읽기와 함께 동작)
+                .simultaneousGesture(TapGesture().onEnded { inputFocused = false })
                 .onChange(of: model.chat.count) { _ in
                     if let last = model.chat.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
                 }
@@ -131,6 +136,7 @@ struct AssistantView: View {
             // 입력창
             HStack(spacing: 8) {
                 TextField("말비서에게 부탁하기", text: $input)
+                    .focused($inputFocused)
                     .onSubmit { send(input) }
                     .padding(.horizontal, 16).padding(.vertical, 12)
                     .background(Color.cardBackground)
@@ -140,6 +146,7 @@ struct AssistantView: View {
                     if !input.trimmingCharacters(in: .whitespaces).isEmpty { send(input) }
                     else if speech.listening { speech.stop() }
                     else {
+                        inputFocused = false
                         Speaker.shared.stop()
                         wake.stop()   // 마이크는 하나라서 호출 듣기를 잠시 멈춘다
                         manualMic = true
