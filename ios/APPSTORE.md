@@ -85,3 +85,55 @@ Microphone and speech recognition are used only for transcription; audio is not 
 - 연령 등급: 모든 질문 "없음/아니요" → 4+
 - 수출 규정(암호화): 표준 HTTPS만 사용 → 면제
 - 스크린샷: iPhone 6.9" (1320×2868) 3~10장
+
+## 심사 추가 정보 (Guideline 2.1 답변, 2026-12-17)
+
+심사 회신과 "앱 심사 정보 > 메모"에 같이 넣는다. 데모 계정 비밀번호는 저장소에 두지 않는다.
+
+```
+Hello App Review team,
+
+Thank you for reviewing Malbiseo. Please find the requested information below. The screen recording is attached to this message.
+
+1. Screen recording
+Attached. It was recorded on a physical iPhone running the latest iOS. It starts from launching the app and shows: account registration, login, the voice assistant (adding a schedule and a memo by voice), meeting transcription and summary, schedule reminders, sharing, logout, and account deletion (Settings > 회원 탈퇴).
+
+2. Purpose and target audience
+Malbiseo ("talking secretary") is a Korean-language voice assistant for busy individuals, small business owners and office workers. Users can manage schedules and memos just by speaking, and record meetings as text with an automatic summary. It solves the problem of forgetting tasks or spending time typing notes: the user says "내일 오후 3시 치과 일정 추가" (add a dentist appointment tomorrow at 3 PM) and the app saves it and sends a reminder the morning before and 10 minutes before.
+
+3. How to access the main features
+- Demo account (already entered in App Review Information):
+  Email: appreview@malbiseo.kr
+  Password: (App Review Information 참고)
+  The account contains sample memos and schedules.
+- You can also create a new account on the first screen (회원가입) with any email address.
+- Assistant tab (비서): tap the microphone and speak Korean, or type. Examples:
+  "오늘 일정" (today's schedule), "내일 오후 3시 회의 추가 저장" (add a meeting tomorrow 3 PM and save),
+  "메모 우유 사기" (save a memo "buy milk"), "메모 내용 알려줘" (read my memos).
+  Quick-command chips under the chat can be tapped instead of speaking.
+- Wake word: Settings (설정) > turn on "말비서"로 부르기, then say "말비서" while the app is open.
+- Meetings tab (회의록): start a new meeting, speak, tap 종료 및 저장 (stop and save); the summary (요약) appears on the meeting page.
+- Schedule tab (일정) and Memo tab (메모): add, edit, delete and share items.
+- Account deletion: Settings (설정) > 회원 탈퇴. It permanently deletes the account and all data.
+No sample files or special hardware are needed.
+
+4. External services
+- Firebase Authentication (Google): email/password sign-up, login, password reset, account deletion.
+- Cloud Firestore (Google): stores the user's name, memos, schedules and meeting notes so they sync with the Android version.
+- Apple Speech framework: converts the user's voice to text. Audio is not stored by the app.
+- Apple Foundation Models (on-device Apple Intelligence): summarizes meeting notes on the device. On devices without Apple Intelligence a simple on-device summarizer is used. No third-party AI service is used.
+- AVSpeechSynthesizer and UserNotifications (Apple): spoken answers and local schedule reminders.
+No advertising, analytics or payment services are used.
+
+5. Regional differences
+There are no regional differences. The app functions the same in all regions. The interface and voice recognition are in Korean.
+
+6. Regulated industry / third-party material
+Not applicable. The app does not operate in a regulated industry and does not provide protected third-party content.
+
+7. In-App Purchase
+Not applicable. The app is free and has no In-App Purchases, subscriptions or paid content.
+
+Thank you.
+원앤컴퍼니
+```
