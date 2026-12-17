@@ -11,3 +11,12 @@ ffmpeg -framerate 30 -i frames/f%04d.jpg -i music.m4a -c:v libx264 -crf 23 -pix_
 ```
 
 장면 순서와 길이는 `scenes.html` 아래쪽 `DUR` 에서 바꿉니다.
+
+## 카톡 프로필 배경용 15초 영상
+
+`kakao.html` 이 원본입니다. 카톡 프로필 사진·이름·버튼이 덮는 아래쪽(1100px 아래)과 맨 위를 비워 두었습니다.
+`render.js` 에서 `scenes.html` 을 `kakao.html` 로 바꿔 프레임 450장을 만든 뒤:
+
+```
+ffmpeg -framerate 30 -i frames/f%04d.jpg -i music.m4a -c:v libx264 -crf 23 -pix_fmt yuv420p -movflags +faststart -c:a aac -b:a 128k -af "afade=t=in:d=0.3,afade=t=out:st=13.6:d=1.4" -shortest malbiseo_kakao_15s.mp4
+```
