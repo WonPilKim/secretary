@@ -103,7 +103,7 @@ struct AssistantView: View {
             .padding(.bottom, 8)
 
             if wake.mode == .command {
-                Text("말비서 듣는 중… \(wake.heard)")
+                Text(wake.isFollowUp && wake.heard.isEmpty ? "대답을 듣고 있어요… (말비서 없이 말씀하세요)" : "말비서 듣는 중… \(wake.heard)")
                     .font(.footnote.weight(.semibold)).foregroundColor(.brand)
                     .frame(maxWidth: 900, alignment: .leading)
                     .padding(.horizontal, 16).padding(.bottom, 6)
@@ -524,7 +524,9 @@ struct AssistantView: View {
     /// 조건이 맞으면 호출 듣기를 (다시) 시작한다
     private func resumeWake(followUp: Bool = false) {
         guard wakeOn, tab == .assistant, scenePhase == .active, !busy, !manualMic,
-              !speech.listening, !Speaker.shared.isSpeaking, !wake.isActive else { return }
+              !speech.listening, !Speaker.shared.isSpeaking else { return }
+        // 되물은 뒤에는 "말비서"를 기다리는 중이어도 대답 듣기로 바꾼다
+        if wake.isActive && !(followUp && wake.mode == .waiting) { return }
         Task { await wake.start(followUp: followUp) }
     }
 

@@ -92,6 +92,8 @@ final class WakeListener: ObservableObject {
     private var segmentStartedAt = Date()
     private var quickFailures = 0
     private var followUp = false
+    /// start() 가 권한 확인 등을 기다리는 동안 다시 불리지 않게
+    private var starting = false
     /// "말비서"를 알아들으면 "네" 하고 대답한다 (마이크를 끄지 않고 그대로 재생)
     private let voice = AVSpeechSynthesizer()
     /// 마이크에 다시 들어온 "네"는 명령에서 뺀다
@@ -107,10 +109,23 @@ final class WakeListener: ObservableObject {
     private var echoYes = "^\\s*(네[\\s,.!?~]*)?(대표\\s*님[\\s,.!?~]*)?"
 
     var isActive: Bool { mode != .off }
+    /// 비서가 되물은 대답을 듣는 중 ("말비서" 없이)
+    var isFollowUp: Bool { mode == .command && followUp }
 
     /// followUp: 비서가 되물은 뒤(“무엇을 메모할까요?” 등) — "말비서" 없이 바로 대답을 듣는다
     func start(followUp: Bool = false) async {
-        if mode != .off { return }
+        // 이미 "말비서"를 기다리는 중에 비서가 되물었으면, 그대로 대답 듣기로 바꾼다
+        if mode == .waiting && followUp {
+            self.followUp = true
+            heard = ""
+            mode = .command
+            onWake()
+            armSilence(firstWait: true)
+            return
+        }
+        if mode != .off || starting { return }
+        starting = true
+        defer { starting = false }
         errorMessage = nil
         guard await SpeechRecorder.requestPermissions() else {
             errorMessage = "설정 > 앱에서 마이크와 음성 인식을 허용해 주세요."
@@ -243,7 +258,7 @@ final class WakeListener: ObservableObject {
     private func armSilence(firstWait: Bool) {
         silenceTask?.cancel()
         let ends = heard.range(of: Self.saveWord, options: .regularExpression) != nil
-        let wait: UInt64 = firstWait ? 6_000_000_000 : (ends ? 700_000_000 : 1_600_000_000)
+        let wait: UInt64 = firstWait ? (followUp ? 8_000_000_000 : 6_000_000_000) : (ends ? 700_000_000 : 1_600_000_000)
         let s = session
         silenceTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: wait)
@@ -276,8 +291,9 @@ final class WakeListener: ObservableObject {
         let saved = raw.range(of: Self.saveWord, options: .regularExpression) != nil
         let cmd = raw.replacingOccurrences(of: Self.saveWord, with: "", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: " ,.!?~"))
-        // "아", "음"처럼 한 글자만 들렸으면 명령이 아니라 보고 계속 기다린다
-        if cmd.count < 2 && !saved { backToWaiting(); return }
+        // "아", "음"처럼 한 글자만 들렸으면 명령이 아니라 보고 계속 기다린다.
+        // 단, 비서가 되물은 뒤의 "네", "응"은 대답으로 받는다
+        if cmd.count < 2 && !saved && !(followUp && !cmd.isEmpty) { backToWaiting(); return }
         stop()
         onCommand(cmd.isEmpty && saved ? "저장" : cmd, saved && !cmd.isEmpty)
     }
