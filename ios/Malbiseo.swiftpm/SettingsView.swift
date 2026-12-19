@@ -13,7 +13,7 @@ struct SettingsTabView: View {
     @AppStorage(WakeListener.enabledKey) private var wakeOn = false
 
     /// 아이패드에 최신 파일이 들어갔는지 확인용 (zip 을 새로 보낼 때마다 올린다)
-    static let build = "1217-2"
+    static let build = "1219-1"
 
     private let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1"
 
