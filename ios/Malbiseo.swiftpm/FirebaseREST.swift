@@ -23,16 +23,18 @@ struct Session: Codable {
 
 struct AppError: LocalizedError {
     let message: String
+    /// 인터넷이 끊겨서 난 오류 (저장된 기록을 보여줄 때 구분)
+    var offline = false
     var errorDescription: String? { message }
 }
 
-struct Memo: Identifiable {
+struct Memo: Identifiable, Codable {
     let id: String
     let text: String
     let createdAt: Date
 }
 
-struct Meeting: Identifiable {
+struct Meeting: Identifiable, Codable {
     let id: String
     let title: String
     let transcript: String
@@ -41,7 +43,7 @@ struct Meeting: Identifiable {
     let createdAt: Date
 }
 
-struct Schedule: Identifiable {
+struct Schedule: Identifiable, Codable {
     let id: String
     let title: String
     let note: String
@@ -164,7 +166,7 @@ enum FirebaseREST {
         req.setValue("Bearer \(s.idToken)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONSerialization.data(withJSONObject: ["writes": writes])
-        let (_, resp) = try await URLSession.shared.data(for: req)
+        let (_, resp) = try await fetch(req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else { throw AppError(message: "데이터를 지우지 못했어요. (\(code))") }
     }
@@ -177,12 +179,15 @@ enum FirebaseREST {
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         let token = s.refreshToken.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s.refreshToken
         req.httpBody = "grant_type=refresh_token&refresh_token=\(token)".data(using: .utf8)
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        guard (resp as? HTTPURLResponse)?.statusCode == 200,
-              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let (data, resp) = try await fetch(req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        // 400 은 토큰이 정말 무효(비밀번호 변경·탈퇴 등). 그 밖의 서버 오류로는 로그아웃하지 않는다.
+        if code == 400 { throw AppError(message: "로그인이 만료됐어요. 다시 로그인해 주세요.") }
+        guard code == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let idToken = json["id_token"] as? String,
               let refresh = json["refresh_token"] as? String else {
-            throw AppError(message: "로그인이 만료됐어요. 다시 로그인해 주세요.")
+            throw AppError(message: "잠시 후 다시 시도해 주세요. (\(code))")
         }
         var n = s
         n.idToken = idToken
@@ -360,7 +365,7 @@ enum FirebaseREST {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await fetch(req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 || code == 403 { throw AppError(message: "로그인이 만료됐어요. 다시 로그인해 주세요.") }
         guard (200..<300).contains(code) else { throw AppError(message: "저장하지 못했어요. (\(code))") }
@@ -369,12 +374,21 @@ enum FirebaseREST {
 
     // MARK: 공통
 
+    /// 네트워크 요청. 인터넷이 끊기면 알아보기 쉬운 오류로 바꾼다.
+    static func fetch(_ req: URLRequest) async throws -> (Data, URLResponse) {
+        do {
+            return try await URLSession.shared.data(for: req)
+        } catch {
+            throw AppError(message: "인터넷 연결을 확인해 주세요.", offline: true)
+        }
+    }
+
     private static func get(_ path: String, query: [URLQueryItem] = [], session s: Session) async throws -> [String: Any]? {
         var comps = URLComponents(string: FirebaseConfig.firestoreBase + path)!
         if !query.isEmpty { comps.queryItems = query }
         var req = URLRequest(url: comps.url!)
         req.setValue("Bearer \(s.idToken)", forHTTPHeaderField: "Authorization")
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await fetch(req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if code == 404 { return nil }
         if code == 401 || code == 403 { throw AppError(message: "로그인이 만료됐어요. 다시 로그인해 주세요.") }
@@ -388,12 +402,8 @@ enum FirebaseREST {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         headers.forEach { req.setValue($0.value, forHTTPHeaderField: $0.key) }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        do {
-            let (data, _) = try await URLSession.shared.data(for: req)
-            return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-        } catch {
-            throw AppError(message: "인터넷 연결을 확인해 주세요.")
-        }
+        let (data, _) = try await fetch(req)
+        return ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
     }
 
     private static func friendlyAuthError(_ json: [String: Any]) -> String {

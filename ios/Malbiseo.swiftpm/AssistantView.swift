@@ -164,6 +164,8 @@ struct AssistantView: View {
                         .background(Color.brand)
                         .clipShape(Circle())
                 }
+                .accessibilityLabel(!input.trimmingCharacters(in: .whitespaces).isEmpty ? "보내기"
+                                    : (speech.listening ? "그만 듣기" : "말로 부탁하기"))
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 10)

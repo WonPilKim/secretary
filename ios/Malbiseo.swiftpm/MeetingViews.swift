@@ -339,6 +339,7 @@ struct MeetingDetailView: View {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 ShareLink(item: ShareText.meeting(m)) { Label("공유", systemImage: "square.and.arrow.up") }
                 Button(role: .destructive) { askDelete = true } label: { Image(systemName: "trash") }
+                    .accessibilityLabel("회의록 삭제")
             }
         }
         .alert("회의록 삭제", isPresented: $askDelete) {

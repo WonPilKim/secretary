@@ -34,6 +34,7 @@ struct ScheduleTabView: View {
                             }
                         } label: {
                             Image(systemName: "square.and.arrow.up").font(.subheadline.weight(.semibold))
+                                .accessibilityLabel("이 날 일정 공유")
                         }
                     }
                     if !Calendar.current.isDateInToday(day) {
@@ -112,6 +113,8 @@ struct ScheduleRow: View {
                     .foregroundColor(item.done ? .brand : .subText)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("\(item.title) 완료")
+            .accessibilityValue(item.done ? "완료됨" : "안 함")
             Menu {
                 ShareLink(item: ShareText.schedule(item)) { Label("공유 (카카오톡 등)", systemImage: "square.and.arrow.up") }
                 ShareLink(item: IcsFile.url(for: [item], name: "malbiseo_\(item.id)")) {
@@ -119,6 +122,7 @@ struct ScheduleRow: View {
                 }
             } label: {
                 Image(systemName: "ellipsis").foregroundColor(.subText).padding(8)
+                    .accessibilityLabel("일정 메뉴")
             }
         }
         .contentShape(Rectangle())
@@ -170,6 +174,7 @@ struct ScheduleEditView: View {
                             if speech.listening { speech.stop() } else { Task { await speech.start(continuous: false) } }
                         } label: {
                             Image(systemName: speech.listening ? "stop.fill" : "mic.fill").foregroundColor(.brand)
+                                .accessibilityLabel(speech.listening ? "그만 듣기" : "말로 입력하기")
                         }
                         .buttonStyle(.plain)
                     }

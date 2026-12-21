@@ -4,10 +4,10 @@ import SwiftUI
 @MainActor
 final class AppModel: ObservableObject {
     @Published var session: Session?
-    @Published var userName: String = ""
-    @Published var memos: [Memo] = []
-    @Published var meetings: [Meeting] = []
-    @Published var schedules: [Schedule] = []
+    @Published var userName: String = "" { didSet { persist() } }
+    @Published var memos: [Memo] = [] { didSet { persist() } }
+    @Published var meetings: [Meeting] = [] { didSet { persist() } }
+    @Published var schedules: [Schedule] = [] { didSet { persist() } }
     /// 비서 대화 (앱이 켜져 있는 동안 유지, 탭을 바꿔도 남음)
     @Published var chat: [ChatMessage] = []
     /// 비서에서 "회의 시작" / "일정 추가" 를 말하면 해당 화면을 연다
@@ -17,11 +17,27 @@ final class AppModel: ObservableObject {
     @Published var errorMessage: String?
 
     private let storeKey = "malbiseo.session"
+    /// 저장된 기록을 불러오는 중에는 다시 저장하지 않는다
+    private var restoring = false
 
     init() {
-        if let data = UserDefaults.standard.data(forKey: storeKey),
+        // 예전 버전은 UserDefaults 에 저장했다 → 키체인으로 옮긴다
+        if SecureStore.load(storeKey) == nil, let old = UserDefaults.standard.data(forKey: storeKey) {
+            SecureStore.save(old, for: storeKey)
+        }
+        UserDefaults.standard.removeObject(forKey: storeKey)
+        if let data = SecureStore.load(storeKey),
            let s = try? JSONDecoder().decode(Session.self, from: data) {
             session = s
+            // 인터넷이 없어도 마지막으로 본 기록을 바로 보여준다
+            if let snap = LocalSnapshot.load(uid: s.uid) {
+                restoring = true
+                userName = snap.name
+                memos = snap.memos
+                meetings = snap.meetings
+                schedules = snap.schedules
+                restoring = false
+            }
         }
     }
 
@@ -63,6 +79,7 @@ final class AppModel: ObservableObject {
     }
 
     func signOut() {
+        if let uid = session?.uid { LocalSnapshot.delete(uid: uid) }
         session = nil
         userName = ""
         memos = []
@@ -70,7 +87,7 @@ final class AppModel: ObservableObject {
         schedules = []
         chat = []
         Reminders.cancelAll()
-        UserDefaults.standard.removeObject(forKey: storeKey)
+        SecureStore.delete(storeKey)
     }
 
     /// 이름·메모·회의록·일정을 모두 새로 불러온다
@@ -93,7 +110,12 @@ final class AppModel: ObservableObject {
             // 안드로이드에서 만든 일정까지 이 기기 알림에 등록
             await Reminders.rescheduleAll(schedules)
         } catch {
-            handle(error)
+            // 인터넷이 끊겼으면 저장해 둔 기록을 그대로 보여준다
+            if let e = error as? AppError, e.offline, !(memos.isEmpty && meetings.isEmpty && schedules.isEmpty) {
+                errorMessage = "인터넷 연결이 없어 마지막으로 불러온 기록을 보여 드려요. 아래로 당기면 다시 불러와요."
+            } else {
+                handle(error)
+            }
         }
     }
 
@@ -229,7 +251,13 @@ final class AppModel: ObservableObject {
     private func save(_ s: Session) {
         session = s
         if let data = try? JSONEncoder().encode(s) {
-            UserDefaults.standard.set(data, forKey: storeKey)
+            SecureStore.save(data, for: storeKey)
         }
+    }
+
+    /// 지금 기록을 폰에 보관 (로그인 중일 때만)
+    private func persist() {
+        guard !restoring, let uid = session?.uid else { return }
+        LocalSnapshot(name: userName, memos: memos, meetings: meetings, schedules: schedules).save(uid: uid)
     }
 }

@@ -25,6 +25,7 @@ struct MemoTabView: View {
                         .autocorrectionDisabled()
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.subText) }
+                            .accessibilityLabel("검색어 지우기")
                     }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
@@ -90,6 +91,7 @@ struct MemoCard: View {
                 Button(role: .destructive, action: onDelete) { Label("삭제", systemImage: "trash") }
             } label: {
                 Image(systemName: "ellipsis").foregroundColor(.subText).padding(8)
+                    .accessibilityLabel("메모 메뉴")
             }
         }
         .card()

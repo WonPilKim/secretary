@@ -13,7 +13,7 @@ struct SettingsTabView: View {
     @AppStorage(WakeListener.enabledKey) private var wakeOn = false
 
     /// 아이패드에 최신 파일이 들어갔는지 확인용 (zip 을 새로 보낼 때마다 올린다)
-    static let build = "1219-1"
+    static let build = "1221-1"
 
     private let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1"
 
@@ -33,6 +33,7 @@ struct SettingsTabView: View {
                         Text("\(model.userName)님").font(.headline)
                         Button { nameDraft = model.userName; editName = true } label: {
                             Image(systemName: "pencil").font(.footnote)
+                                .accessibilityLabel("이름 바꾸기")
                         }
                     }
                     Text(model.loginLabel).font(.caption).foregroundColor(.subText)
