@@ -24,6 +24,37 @@
 
 ## 2. DB 접속 정보 (Firebase)
 
+### 접속 방법 한눈에 보기
+Firestore는 MySQL처럼 "호스트·포트·DB 아이디·비밀번호"로 접속하는 DB가 아니다. 아래 세 가지 방법으로 들어간다.
+
+| 방법 | 누가 | 어떻게 | 필요한 것 |
+|---|---|---|---|
+| **① Firebase 콘솔 (웹)** | 운영자 | https://console.firebase.google.com → 프로젝트 `malbiseo-6edb9` → **Firestore Database** (데이터 보기·수정), **Authentication** (회원 목록) | 프로젝트 소유자 Google 계정 로그인 |
+| **② 관리자 키 (서비스 계정)** | 운영자 PC의 프로그램·스크립트 | 콘솔 → ⚙ 프로젝트 설정 → **서비스 계정** → **새 비공개 키 생성** → JSON 파일 받기 | 그 JSON 파일 (= DB 관리자 비밀번호. 보안 규칙을 무시하고 모든 데이터 접근) |
+| **③ 앱·웹 (일반 회원)** | 앱, malbiseo.kr | 아래 API 키 + 회원 이메일·비밀번호로 로그인 → 받은 토큰으로 본인 데이터만 | 회원 계정 |
+
+- ②의 JSON 키 파일은 **절대 저장소·카톡·메일에 올리지 않는다.** 잃어버리면 콘솔에서 그 키를 삭제하고 새로 만든다.
+- 다른 사람에게 DB를 보여 줄 때는 키를 주지 말고, 콘솔 → ⚙ 프로젝트 설정 → **사용자 및 권한**에서 그 사람의 Google 계정을 "뷰어"로 추가한다.
+
+### ② 관리자 키로 접속하는 예 (Python)
+```bash
+pip install firebase-admin
+```
+```python
+import firebase_admin
+from firebase_admin import credentials, firestore
+
+cred = credentials.Certificate("C:/keys/malbiseo-admin.json")   # 받은 비공개 키 파일
+firebase_admin.initialize_app(cred)
+db = firestore.client()
+
+for u in db.collection("users").stream():           # 전체 회원
+    print(u.id, u.to_dict())
+memos = db.collection("users").document("{uid}").collection("memos").stream()
+```
+
+### 기본 정보
+
 | 항목 | 값 |
 |---|---|
 | 프로젝트 ID | `malbiseo-6edb9` |
