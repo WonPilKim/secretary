@@ -178,7 +178,8 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    if (selected == today) "오늘 · ${formatDate(selected)}" else formatDate(selected),
+                    (if (selected == today) "오늘 · ${formatDate(selected)}" else formatDate(selected)) +
+                        (Holidays.of(selected)?.let { " · ${it.second}" } ?: ""),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
@@ -317,6 +318,7 @@ private fun MonthCalendar(
                                         isSelected = date == selected,
                                         isToday = date == today,
                                         items = itemsByDay[date].orEmpty(),
+                                        holiday = Holidays.of(date)?.first,
                                         onClick = { onSelect(date) },
                                     )
                                 }
@@ -330,7 +332,14 @@ private fun MonthCalendar(
 }
 
 @Composable
-private fun DayCell(date: LocalDate, isSelected: Boolean, isToday: Boolean, items: List<Schedule>, onClick: () -> Unit) {
+private fun DayCell(
+    date: LocalDate,
+    isSelected: Boolean,
+    isToday: Boolean,
+    items: List<Schedule>,
+    holiday: String?,
+    onClick: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val dow = date.dayOfWeek.value % 7
     // 날짜 아래에 일정 제목을 최대 2개, 더 있으면 "+N"
@@ -358,13 +367,27 @@ private fun DayCell(date: LocalDate, isSelected: Boolean, isToday: Boolean, item
                 fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
                 color = when {
                     isSelected -> colors.onPrimary
-                    dow == 0 -> SundayColor
+                    dow == 0 || holiday != null -> SundayColor
                     dow == 6 -> SaturdayColor
                     else -> colors.onSurface
                 },
             )
         }
-        items.take(2).forEach { s ->
+        // 공휴일 이름은 빨간 글씨로 먼저, 그만큼 일정 제목은 하나 덜 보여준다
+        if (holiday != null) {
+            Text(
+                holiday,
+                modifier = Modifier.padding(top = 2.dp).fillMaxWidth(),
+                fontSize = 9.sp,
+                lineHeight = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+                textAlign = TextAlign.Center,
+                color = SundayColor,
+            )
+        }
+        val shown = if (holiday != null) 1 else 2
+        items.take(shown).forEach { s ->
             Text(
                 s.title,
                 modifier = Modifier
@@ -382,9 +405,9 @@ private fun DayCell(date: LocalDate, isSelected: Boolean, isToday: Boolean, item
                 color = if (s.done) colors.onSurfaceVariant else colors.onSurface,
             )
         }
-        if (items.size > 2) {
+        if (items.size > shown) {
             Text(
-                "+${items.size - 2}",
+                "+${items.size - shown}",
                 fontSize = 9.sp,
                 lineHeight = 11.sp,
                 color = colors.onSurfaceVariant,

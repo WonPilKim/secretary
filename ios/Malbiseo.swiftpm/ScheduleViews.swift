@@ -18,7 +18,8 @@ struct ScheduleTabView: View {
                     .padding(.horizontal, 16)
 
                 HStack {
-                    Text(Calendar.current.isDateInToday(day) ? "오늘 · \(Fmt.date.string(from: day))" : Fmt.date.string(from: day))
+                    Text((Calendar.current.isDateInToday(day) ? "오늘 · \(Fmt.date.string(from: day))" : Fmt.date.string(from: day))
+                         + (Holidays.of(day).map { " · \($0.full)" } ?? ""))
                         .font(.headline)
                     Spacer()
                     if !items.isEmpty {
@@ -157,15 +158,21 @@ struct MonthCalendarView: View {
     private func dayCell(_ d: Date, col: Int, items: [Schedule]) -> some View {
         let selected = cal.isDate(d, inSameDayAs: day)
         let today = cal.isDateInToday(d)
+        let holiday = Holidays.of(d)
+        // 공휴일 이름을 먼저 보여주고, 그만큼 일정 제목은 하나 덜 보여준다
+        let shown = holiday == nil ? 2 : 1
         return Button { day = d } label: {
             VStack(spacing: 2) {
                 Text("\(cal.component(.day, from: d))")
                     .font(.footnote.weight(selected || today ? .bold : .regular))
-                    .foregroundColor(selected ? .white : (col == 0 ? .red : (col == 6 ? .blue : .primary)))
+                    .foregroundColor(selected ? .white : (col == 0 || holiday != nil ? .red : (col == 6 ? .blue : .primary)))
                     .frame(width: 24, height: 24)
                     .background(Circle().fill(selected ? Color.brand : Color.clear))
                     .overlay(Circle().stroke(today && !selected ? Color.brand : Color.clear, lineWidth: 1.5))
-                ForEach(items.prefix(2)) { s in
+                if let h = holiday {
+                    Text(h.short).font(.system(size: 9)).lineLimit(1).foregroundColor(.red)
+                }
+                ForEach(items.prefix(shown)) { s in
                     Text(s.title)
                         .font(.system(size: 9))
                         .lineLimit(1)
@@ -175,8 +182,8 @@ struct MonthCalendarView: View {
                         .padding(.horizontal, 1)
                         .background(RoundedRectangle(cornerRadius: 3).fill(Color.accentAmber.opacity(s.done ? 0.1 : 0.22)))
                 }
-                if items.count > 2 {
-                    Text("+\(items.count - 2)").font(.system(size: 9)).foregroundColor(.subText)
+                if items.count > shown {
+                    Text("+\(items.count - shown)").font(.system(size: 9)).foregroundColor(.subText)
                 }
                 Spacer(minLength: 0)
             }
@@ -187,7 +194,7 @@ struct MonthCalendarView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(cal.component(.month, from: d))월 \(cal.component(.day, from: d))일, 일정 \(items.count)개")
+        .accessibilityLabel("\(cal.component(.month, from: d))월 \(cal.component(.day, from: d))일\(holiday.map { ", \($0.full)" } ?? ""), 일정 \(items.count)개")
     }
 }
 
