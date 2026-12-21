@@ -85,6 +85,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.malbiseo.app
 import com.malbiseo.data.Schedule
 import com.malbiseo.reminder.ReminderScheduler
@@ -133,7 +134,7 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit) {
     val monthItems by remember(monthKey) {
         dao.between(month.atDay(1).startMillis(), month.atEndOfMonth().endMillis())
     }.collectAsState(initial = emptyList())
-    val countByDay = remember(monthItems) { monthItems.groupingBy { it.startAt.toLocalDate() }.eachCount() }
+    val itemsByDay = remember(monthItems) { monthItems.sortedBy { it.startAt }.groupBy { it.startAt.toLocalDate() } }
     val dayItems = remember(monthItems, selectedDay) { monthItems.filter { it.startAt.toLocalDate() == selected } }
 
     fun moveMonth(delta: Int) {
@@ -159,7 +160,7 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit) {
                     month = month,
                     selected = selected,
                     today = today,
-                    countByDay = countByDay,
+                    itemsByDay = itemsByDay,
                     onSelect = { selectedDay = it.toEpochDay() },
                     onMove = { moveMonth(it) },
                     onTitleClick = {
@@ -241,7 +242,7 @@ private fun MonthCalendar(
     month: YearMonth,
     selected: LocalDate,
     today: LocalDate,
-    countByDay: Map<LocalDate, Int>,
+    itemsByDay: Map<LocalDate, List<Schedule>>,
     onSelect: (LocalDate) -> Unit,
     onMove: (Int) -> Unit,
     onTitleClick: () -> Unit,
@@ -308,14 +309,14 @@ private fun MonthCalendar(
                     Row(Modifier.fillMaxWidth()) {
                         for (col in 0 until 7) {
                             val day = row * 7 + col - offset + 1
-                            Box(Modifier.weight(1f).height(48.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.weight(1f).height(66.dp), contentAlignment = Alignment.TopCenter) {
                                 if (day in 1..days) {
                                     val date = m.atDay(day)
                                     DayCell(
                                         date = date,
                                         isSelected = date == selected,
                                         isToday = date == today,
-                                        count = countByDay[date] ?: 0,
+                                        items = itemsByDay[date].orEmpty(),
                                         onClick = { onSelect(date) },
                                     )
                                 }
@@ -329,41 +330,65 @@ private fun MonthCalendar(
 }
 
 @Composable
-private fun DayCell(date: LocalDate, isSelected: Boolean, isToday: Boolean, count: Int, onClick: () -> Unit) {
+private fun DayCell(date: LocalDate, isSelected: Boolean, isToday: Boolean, items: List<Schedule>, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(14.dp)
     val dow = date.dayOfWeek.value % 7
+    // 날짜 아래에 일정 제목을 최대 2개, 더 있으면 "+N"
     Column(
         Modifier
-            .size(width = 42.dp, height = 44.dp)
-            .clip(shape)
-            .background(if (isSelected) colors.primary else Color.Transparent)
-            .then(if (isToday && !isSelected) Modifier.border(1.5.dp, colors.primary, shape) else Modifier)
+            .fillMaxSize()
+            .padding(horizontal = 1.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isSelected) colors.primaryContainer else Color.Transparent)
             .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
     ) {
-        Text(
-            "${date.dayOfMonth}",
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
-            color = when {
-                isSelected -> colors.onPrimary
-                dow == 0 -> SundayColor
-                dow == 6 -> SaturdayColor
-                else -> colors.onSurface
-            },
-        )
-        Row(
-            Modifier.height(8.dp).padding(top = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        Box(
+            Modifier
+                .padding(top = 3.dp)
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(if (isSelected) colors.primary else Color.Transparent)
+                .then(if (isToday && !isSelected) Modifier.border(1.5.dp, colors.primary, CircleShape) else Modifier),
+            contentAlignment = Alignment.Center,
         ) {
-            repeat(minOf(count, 3)) {
-                Box(
-                    Modifier.size(5.dp).clip(CircleShape)
-                        .background(if (isSelected) colors.onPrimary else colors.tertiary)
-                )
-            }
+            Text(
+                "${date.dayOfMonth}",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
+                color = when {
+                    isSelected -> colors.onPrimary
+                    dow == 0 -> SundayColor
+                    dow == 6 -> SaturdayColor
+                    else -> colors.onSurface
+                },
+            )
+        }
+        items.take(2).forEach { s ->
+            Text(
+                s.title,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(colors.tertiary.copy(alpha = if (s.done) 0.08f else 0.18f))
+                    .padding(horizontal = 2.dp),
+                fontSize = 9.sp,
+                lineHeight = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+                textAlign = TextAlign.Center,
+                textDecoration = if (s.done) TextDecoration.LineThrough else null,
+                color = if (s.done) colors.onSurfaceVariant else colors.onSurface,
+            )
+        }
+        if (items.size > 2) {
+            Text(
+                "+${items.size - 2}",
+                fontSize = 9.sp,
+                lineHeight = 11.sp,
+                color = colors.onSurfaceVariant,
+            )
         }
     }
 }

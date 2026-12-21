@@ -13,9 +13,7 @@ struct ScheduleTabView: View {
             TabScreen {
                 ScreenHeader(title: "일정", subtitle: Fmt.year.string(from: day))
 
-                DatePicker("날짜", selection: $day, displayedComponents: .date)
-                    .datePickerStyle(.graphical)
-                    .environment(\.locale, Locale(identifier: "ko_KR"))
+                MonthCalendarView(day: $day, schedules: model.schedules)
                     .card()
                     .padding(.horizontal, 16)
 
@@ -71,6 +69,131 @@ struct ScheduleTabView: View {
         }
         .sheet(item: $editing) { s in ScheduleEditView(existing: s, day: s.startAt) }
         .sheet(isPresented: $model.openNewSchedule) { ScheduleEditView(existing: nil, day: day) }
+    }
+}
+
+/// 달력: 일정이 있는 날은 날짜 아래에 제목을 최대 2개, 더 있으면 "+N" (안드로이드와 같은 모양)
+struct MonthCalendarView: View {
+    @Binding var day: Date
+    let schedules: [Schedule]
+    @State private var month = Date()
+
+    private var cal: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.locale = Locale(identifier: "ko_KR")
+        c.firstWeekday = 1
+        return c
+    }
+
+    private var monthStart: Date {
+        cal.date(from: cal.dateComponents([.year, .month], from: month)) ?? month
+    }
+
+    /// 6주 × 7일 칸. 이번 달이 아닌 칸은 nil
+    private var cells: [Date?] {
+        let offset = cal.component(.weekday, from: monthStart) - 1
+        let days = cal.range(of: .day, in: .month, for: monthStart)?.count ?? 30
+        return (0..<42).map { i in
+            let d = i - offset
+            return (0..<days).contains(d) ? cal.date(byAdding: .day, value: d, to: monthStart) : nil
+        }
+    }
+
+    private var byDay: [Date: [Schedule]] {
+        Dictionary(grouping: schedules.sorted { $0.startAt < $1.startAt }) { cal.startOfDay(for: $0.startAt) }
+    }
+
+    var body: some View {
+        let groups = byDay
+        VStack(spacing: 6) {
+            HStack {
+                Button { move(-1) } label: { Image(systemName: "chevron.left").padding(8) }
+                    .accessibilityLabel("이전 달")
+                Spacer()
+                Text("\(cal.component(.month, from: monthStart))월").font(.title3.bold())
+                Spacer()
+                Button { move(1) } label: { Image(systemName: "chevron.right").padding(8) }
+                    .accessibilityLabel("다음 달")
+            }
+            .foregroundColor(.brand)
+
+            HStack(spacing: 0) {
+                ForEach(Array(["일", "월", "화", "수", "목", "금", "토"].enumerated()), id: \.offset) { i, w in
+                    Text(w).font(.caption).frame(maxWidth: .infinity)
+                        .foregroundColor(i == 0 ? .red : (i == 6 ? .blue : .subText))
+                }
+            }
+
+            let rows = cells.chunked(7).filter { $0.contains { $0 != nil } }
+            VStack(spacing: 0) {
+                ForEach(rows.indices, id: \.self) { r in
+                    HStack(spacing: 0) {
+                        ForEach(0..<7, id: \.self) { c in
+                            if let d = rows[r][c] {
+                                dayCell(d, col: c, items: groups[cal.startOfDay(for: d)] ?? [])
+                            } else {
+                                Color.clear.frame(maxWidth: .infinity, minHeight: 62)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .gesture(DragGesture(minimumDistance: 30).onEnded { v in
+            if v.translation.width < -60 { move(1) } else if v.translation.width > 60 { move(-1) }
+        })
+        .onAppear { month = day }
+        .onChange(of: day) { new in
+            if !cal.isDate(new, equalTo: month, toGranularity: .month) { month = new }
+        }
+    }
+
+    private func move(_ delta: Int) {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            month = cal.date(byAdding: .month, value: delta, to: monthStart) ?? month
+        }
+    }
+
+    private func dayCell(_ d: Date, col: Int, items: [Schedule]) -> some View {
+        let selected = cal.isDate(d, inSameDayAs: day)
+        let today = cal.isDateInToday(d)
+        return Button { day = d } label: {
+            VStack(spacing: 2) {
+                Text("\(cal.component(.day, from: d))")
+                    .font(.footnote.weight(selected || today ? .bold : .regular))
+                    .foregroundColor(selected ? .white : (col == 0 ? .red : (col == 6 ? .blue : .primary)))
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(selected ? Color.brand : Color.clear))
+                    .overlay(Circle().stroke(today && !selected ? Color.brand : Color.clear, lineWidth: 1.5))
+                ForEach(items.prefix(2)) { s in
+                    Text(s.title)
+                        .font(.system(size: 9))
+                        .lineLimit(1)
+                        .strikethrough(s.done)
+                        .foregroundColor(s.done ? .subText : .primary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 1)
+                        .background(RoundedRectangle(cornerRadius: 3).fill(Color.accentAmber.opacity(s.done ? 0.1 : 0.22)))
+                }
+                if items.count > 2 {
+                    Text("+\(items.count - 2)").font(.system(size: 9)).foregroundColor(.subText)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 3)
+            .padding(.horizontal, 1)
+            .frame(maxWidth: .infinity, minHeight: 62, alignment: .top)
+            .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Color.brandContainer : Color.clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(cal.component(.month, from: d))월 \(cal.component(.day, from: d))일, 일정 \(items.count)개")
+    }
+}
+
+private extension Array {
+    func chunked(_ n: Int) -> [[Element]] {
+        stride(from: 0, to: count, by: n).map { Array(self[$0..<Swift.min($0 + n, count)]) }
     }
 }
 
