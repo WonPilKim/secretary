@@ -1,0 +1,188 @@
+# 말비서 시스템 스펙 · DB 접속 정보
+
+최종 정리: 2026-12-21 · 운영: 원앤컴퍼니
+
+> 비밀번호는 이 문서에 넣지 않는다. 심사용 계정 비밀번호는 App Store Connect의 앱 심사 정보에, 관리자 계정은 운영자가 따로 보관한다.
+
+---
+
+## 1. 전체 구성
+
+```
+ Android 앱 (Kotlin)  ─┐
+ iPhone 앱 (SwiftUI)  ─┼──▶  Firebase (프로젝트 malbiseo-6edb9)
+ 웹 malbiseo.kr       ─┘        ├─ Authentication: 이메일·비밀번호 로그인
+                                ├─ Cloud Firestore: 메모·회의록·일정·문의
+                                └─ Hosting: malbiseo.kr 홈페이지
+```
+
+- 세 플랫폼이 **같은 계정, 같은 데이터**를 쓴다. 한쪽에서 저장하면 다른 쪽에서도 보인다.
+- 별도 서버는 없다. 앱과 웹이 Firebase에 직접 연결하고, 권한은 Firestore 보안 규칙이 지킨다.
+- 음성 인식, 음성 답변, 회의 요약은 모두 **폰 안에서** 처리한다. 외부 AI 서버로 보내지 않는다.
+
+---
+
+## 2. DB 접속 정보 (Firebase)
+
+| 항목 | 값 |
+|---|---|
+| 프로젝트 ID | `malbiseo-6edb9` |
+| 프로젝트 번호 | `761531788860` |
+| 콘솔 | Firebase 콘솔 → 프로젝트 malbiseo-6edb9 |
+| Web API 키 | `AIzaSyDb_alfaWKBb4dMLj9MSojEmJEu_LFpObI` |
+| Firestore DB | `(default)` |
+| Storage 버킷 | `malbiseo-6edb9.firebasestorage.app` (사용 안 함) |
+| 호스팅 | `malbiseo.kr` |
+
+**API 키 안내**
+- 이 키는 앱과 웹사이트 코드에 그대로 들어가는 **공개용 식별 키**예요. 비밀번호가 아니에요.
+- 데이터 보호는 아래 **보안 규칙**이 맡아요. 키를 알아도 남의 데이터는 읽을 수 없어요.
+
+### REST 주소 (iPhone 앱과 웹이 쓰는 방식)
+
+| 용도 | 주소 |
+|---|---|
+| 로그인 | `POST https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={API키}` |
+| 회원가입 | `POST https://identitytoolkit.googleapis.com/v1/accounts:signUp?key={API키}` |
+| 비밀번호 재설정 메일 | `POST https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key={API키}` |
+| 회원 탈퇴 | `POST https://identitytoolkit.googleapis.com/v1/accounts:delete?key={API키}` |
+| 토큰 갱신 | `POST https://securetoken.googleapis.com/v1/token?key={API키}` |
+| 데이터 | `https://firestore.googleapis.com/v1/projects/malbiseo-6edb9/databases/(default)/documents/…` |
+
+- 데이터 요청에는 `Authorization: Bearer {idToken}` 헤더가 필요하다. idToken은 1시간마다 갱신한다.
+- Android는 REST 대신 Firebase 공식 SDK(BoM 33.7.0)를 쓴다. 설정 파일은 `android/app/google-services.json`.
+
+---
+
+## 3. 데이터 구조 (Firestore)
+
+```
+users/{uid}                     회원 정보
+  ├─ memos/{id}                 메모
+  ├─ meetings/{id}              회의록
+  └─ schedules/{id}             일정
+admins/{uid}                    관리자 표시 (문서가 있으면 관리자)
+inquiries/{id}                  홈페이지 문의·오류 신고
+```
+
+- 날짜는 모두 **밀리초 숫자**(Unix time × 1000)로 저장한다. inquiries.createdAt만 Firestore timestamp다.
+
+### users/{uid}
+| 필드 | 형식 | 설명 |
+|---|---|---|
+| name | 문자 | 이름 (비서가 "네, 이름님"으로 부름) |
+| email | 문자 | 가입 이메일 |
+| createdAt | 숫자(ms) | 가입일 |
+
+### users/{uid}/memos/{id}
+| 필드 | 형식 | 설명 |
+|---|---|---|
+| text | 문자 | 메모 내용 |
+| createdAt | 숫자(ms) | 작성 시각 (말로 지울 때 날짜 기준) |
+| updatedAt | 숫자(ms) 또는 null | 수정 시각 |
+
+### users/{uid}/meetings/{id}
+| 필드 | 형식 | 설명 |
+|---|---|---|
+| title | 문자 | 회의 제목 |
+| transcript | 문자 | 받아 적은 내용 (`[분:초] 문장` 줄 단위) |
+| summary | 문자 또는 null | 요약 (요약 전에는 null) |
+| durationSec | 숫자 | 회의 길이(초) |
+| createdAt | 숫자(ms) | 기록 시각 |
+
+### users/{uid}/schedules/{id}
+| 필드 | 형식 | 설명 |
+|---|---|---|
+| title | 문자 | 일정 제목 |
+| note | 문자 | 메모 |
+| startAt | 숫자(ms) | 시작 시각 |
+| remindBeforeMin | 숫자 | 몇 분 전 알림 (기본 10) |
+| done | 참/거짓 | 완료 여부 |
+
+### inquiries/{id} (malbiseo.kr/support)
+| 필드 | 설명 |
+|---|---|
+| type | question · bug · feature · account |
+| email, title, body | 답장 이메일, 제목(100자), 내용(5~3000자) |
+| device, userAgent | 선택 |
+| status | new → done |
+| createdAt | timestamp |
+
+---
+
+## 4. 보안 규칙 요약 (`android/firestore.rules`)
+
+| 경로 | 읽기 | 쓰기 |
+|---|---|---|
+| users/{uid}/** | 본인만 | 본인만 |
+| admins/{uid} | 본인 문서 확인만 | 불가 (콘솔에서만 만들기) |
+| inquiries | 관리자만 | 누구나 정해진 형식으로 보내기만. 관리자는 status 변경·삭제 |
+
+- **관리자 추가**: Firebase 콘솔 → Firestore → `admins` 컬렉션에 해당 회원의 uid로 빈 문서를 만든다. 그러면 malbiseo.kr/admin에 들어갈 수 있다.
+- 규칙을 바꾸면 Firebase 콘솔 → Firestore → 규칙 탭에 붙여넣고 게시한다.
+
+---
+
+## 5. 앱 스펙
+
+### 공통 기능
+- 이메일 회원가입·로그인, 비밀번호 찾기, 이름 변경, 회원 탈퇴(모든 데이터 삭제)
+- **비서**: 말이나 글로 일정·메모 추가, 조회, 삭제. "저장"으로 끝내면 바로 저장
+- **"말비서" 호출**: 앱이 켜져 있을 때 "말비서"라고 부르면 "네, 이름님" 하고 대답. 되물을 때는 다시 부르지 않고 바로 대답
+- **회의록**: 실시간 받아쓰기와 요약
+- **일정 알림**: 일정마다 N분 전 알림, 전날 아침 8시 알림
+- 공유(카카오톡 등), 휴대폰 캘린더에 추가
+
+### Android
+| 항목 | 값 |
+|---|---|
+| 패키지 | `com.malbiseo` |
+| 버전 | 0.4.1 (버전 코드 8) |
+| 최소 / 대상 SDK | 26 (Android 8.0) / 36 |
+| UI | Kotlin, Jetpack Compose, Material 3 |
+| 데이터 | Firebase Auth, Firestore SDK (오프라인 저장 자동) |
+| 음성 | Android SpeechRecognizer, TextToSpeech |
+| 알림 | AlarmManager (재부팅 후 다시 등록) |
+| 권한 | 마이크, 인터넷, 알림, 부팅 완료 |
+| 배포 | Google Play 비공개 테스트 중 (프로덕션 신청 준비) |
+
+### iPhone
+| 항목 | 값 |
+|---|---|
+| 번들 ID | `com.malbiseo.app` |
+| 팀 ID | `87N6H65VPW` |
+| App Store ID | `6848354981` (https://apps.apple.com/kr/app/id6848354981) |
+| 버전 | 1.0 출시, 1.0.1 심사 중, 1.0.2 (빌드 5) 준비 |
+| 지원 | iPhone 전용, 세로 화면 |
+| UI | Swift, SwiftUI (Swift Playgrounds 앱 프로젝트 `ios/Malbiseo.swiftpm`) |
+| 데이터 | Firebase REST 직접 호출. 로그인 정보는 키체인, 마지막 기록은 폰에 보관 |
+| 음성 | Speech 프레임워크, AVSpeechSynthesizer |
+| 요약 | Apple Intelligence (Foundation Models, 기기 안). 미지원 기기는 규칙 기반 요약 |
+| 알림 | UserNotifications (로컬 알림) |
+| 권한 | 마이크, 음성 인식, 알림 |
+| 빌드·업로드 | 아이패드 Swift Playgrounds → App Store Connect |
+
+### 홈페이지 (malbiseo.kr)
+| 경로 | 내용 |
+|---|---|
+| `/` | 소개, App Store 버튼, 소개 영상 |
+| `/my` | 웹에서 내 기록 보기 (로그인) |
+| `/support` | 자주 묻는 질문, 문의 보내기 |
+| `/admin` | 문의 관리 (관리자만) |
+| `/privacy`, `/terms` | 개인정보처리방침, 이용약관 |
+| `/delete-account` | 계정 삭제 안내 |
+| `/ios`, `/iphone`, `/app` | App Store로 이동 (다음 배포부터) |
+
+- 소스: `android/web/public`, 설정: `android/web/firebase.json`
+- 배포: `android/web` 폴더에서 `firebase deploy --only hosting`
+
+---
+
+## 6. 저장소 구성
+
+| 폴더 | 내용 |
+|---|---|
+| `android/` | Android 앱, Firestore 규칙, 스토어 자료 |
+| `android/web/` | 홈페이지와 홍보 영상 원본(`video-src`) |
+| `ios/` | iPhone 앱, App Store 등록 문구(`APPSTORE.md`), 스크린샷 |
+| `app.py`, `templates/`, `static/`, `database.db` | 초기 시험용 Flask 앱 (로컬 MongoDB `biseo`). 지금 서비스에서는 쓰지 않음 |
