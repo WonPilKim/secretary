@@ -217,8 +217,12 @@ private fun GoalCard(
             if (!goal.isHabit || goal.target > 0) ProgressBar(progress.ratio)
             if (goal.isHabit) WeekDots(goal, logs)
             Text(GoalLogic.summary(goal, progress), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            GoalLogic.pace(goal, progress)?.let {
-                Text("💡 $it", style = MaterialTheme.typography.bodySmall, color = colors.primary)
+            val pace = GoalLogic.pace(goal, progress)
+            if (pace != null) {
+                Text("💡 $pace", style = MaterialTheme.typography.bodySmall, color = colors.primary)
+            } else if (GoalLogic.needsDeadline(goal)) {
+                Text("기한을 정하면 하루에 얼마씩 하면 되는지 알려 드려요 (⋮ → 수정)",
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -633,6 +637,8 @@ fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
         val start = GoalLogic.parseNumber(startText) ?: 0.0
         if (!habit && target <= 0.0) { error = "목표 값을 숫자로 적어 주세요."; return }
         if (!habit && !cumulative && startText.isBlank()) { error = "지금 값을 적어 주세요. (예: 지금 체중)"; return }
+        // 제목에 "2년 안에"처럼 기간이 있는데 기한을 안 정했으면 제목 기간을 쓴다 (새 목표만)
+        if (isNew && !habit && endDay < 0) GoalGuess.from(t).endDay?.let { endDay = it.toEpochDay() }
         scope.launch {
             val base = original ?: Goal(title = t)
             val g = base.copy(
@@ -755,6 +761,10 @@ fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
             }
 
             Text("기한", style = MaterialTheme.typography.titleSmall)
+            if (endDay < 0 && !habit && cumulative) {
+                Text("기한을 정하면 하루에 얼마씩 모으면 되는지 알려 드려요.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             val today = LocalDate.now()
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = endDay < 0, onClick = { endDay = -1L }, label = { Text("없음") })

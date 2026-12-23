@@ -149,6 +149,9 @@ object GoalLogic {
      * 쌓아가기: "남은 731일 동안 하루 13만 6,800 원씩 모으면 돼요 (한 달 약 411만 원)"
      * 현재 값(체중): "남은 180일 동안 일주일에 0.3kg씩 줄이면 돼요"
      */
+    /** 숫자 목표인데 기한이 없어서 하루 목표액을 못 보여 줄 때 */
+    fun needsDeadline(g: Goal): Boolean = !g.isHabit && g.cumulative && g.endEpochDay < 0 && g.target > 0
+
     fun pace(goal: Goal, p: Progress): String? {
         if (goal.isHabit || goal.endEpochDay < 0 || p.ratio >= 1.0) return null
         val days = goal.endEpochDay - LocalDate.now().toEpochDay()

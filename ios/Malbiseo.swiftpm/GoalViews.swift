@@ -43,7 +43,7 @@ struct GoalTabView: View {
                             .padding(.top, 4)
                     }
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 72)
+                    .padding(.bottom, 110)
                 }
             }
 
@@ -71,24 +71,57 @@ struct GoalTabView: View {
         } message: {
             if let g = goalToDelete { Text("\"\(g.title)\" 목표와 지금까지의 기록을 모두 지울까요?") }
         }
-        .onChange(of: recordText) { new in
-            guard recordFor?.unit == "원" else { return }
-            let f = GoalLogic.formatInput(new)
-            if f != new { recordText = f }
-        }
-        .alert(recordFor?.title ?? "기록", isPresented: Binding(get: { recordFor != nil }, set: { if !$0 { recordFor = nil } })) {
-            TextField(recordFor?.unit == "원" ? "예: 50,000" : "예: 72.5", text: $recordText)
-                .keyboardType(recordFor?.unit == "원" ? .numberPad : .decimalPad)
-            Button("기록") {
-                if let g = recordFor, let v = GoalLogic.parseNumber(recordText) {
-                    Task { await model.recordNumber(g, input: v) }
+        .sheet(item: $recordFor) { g in QuickRecordSheet(goal: g) }
+    }
+}
+
+/// 목록에서 [기록]을 눌렀을 때 뜨는 작은 창. 알림창 입력칸은 쉼표를 넣을 수 없어서 따로 만든다.
+struct QuickRecordSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let goal: Goal
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let p = GoalLogic.progress(goal, model.goalLogs)
+        let v = GoalLogic.parseNumber(text)
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(GoalNumberText.label(goal)).font(.subheadline).foregroundColor(.subText)
+                AmountInput(placeholder: goal.unit == "원" ? "예: 50,000" : "예: 72.5", text: $text, unit: goal.unit)
+                    .font(.title2.weight(.bold))
+                    .focused($focused)
+                    .padding(12)
+                    .background(Color.brandContainer.opacity(0.35))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Text(v.map { "= \(GoalLogic.preview($0, goal.unit))" } ?? " ")
+                    .font(.footnote).foregroundColor(.subText)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                if let pace = GoalLogic.pace(goal, p) {
+                    Text("💡 \(pace)").font(.footnote.weight(.semibold)).foregroundColor(.brand)
                 }
-                recordFor = nil
+                Button {
+                    guard let v else { return }
+                    Task {
+                        await model.recordNumber(goal, input: v)
+                        dismiss()
+                    }
+                } label: {
+                    Text("기록하기").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.brand)
+                .disabled(v == nil)
+                Spacer(minLength: 0)
             }
-            Button("취소", role: .cancel) { recordFor = nil }
-        } message: {
-            if let g = recordFor { Text(GoalNumberText.label(g)) }
+            .padding(20)
+            .navigationTitle(goal.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } } }
         }
+        .presentationDetents([.medium])
+        .onAppear { focused = true }
     }
 }
 
@@ -157,6 +190,9 @@ struct GoalCard: View {
                     Text(GoalLogic.summary(goal, p)).font(.subheadline).foregroundColor(.subText)
                     if let pace = GoalLogic.pace(goal, p) {
                         Text("💡 \(pace)").font(.footnote.weight(.semibold)).foregroundColor(.brand)
+                    } else if GoalLogic.needsDeadline(goal) {
+                        Text("기한을 정하면 하루에 얼마씩 하면 되는지 알려 드려요 (⋯ → 수정)")
+                            .font(.footnote).foregroundColor(.subText)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -556,6 +592,10 @@ struct GoalEditView: View {
 
                 Section {
                     Toggle("기한 정하기", isOn: $hasEnd)
+                    if !hasEnd && !habit && cumulative {
+                        Text("기한을 정하면 하루에 얼마씩 모으면 되는지 알려 드려요.")
+                            .font(.footnote).foregroundColor(.subText)
+                    }
                     if hasEnd {
                         DatePicker("마감일", selection: $endDate, in: Date()..., displayedComponents: .date)
                             .environment(\.locale, Locale(identifier: "ko_KR"))
@@ -688,6 +728,11 @@ struct GoalEditView: View {
         g.target = target
         g.startValue = (!habit && !cumulative) ? start : 0
         g.cumulative = habit || cumulative
+        // 제목에 "2년 안에"처럼 기간이 있는데 기한을 안 켰으면 제목 기간을 쓴다 (새 목표만)
+        if goal == nil, !hasEnd, !habit, let end = GoalGuess.from(t).endDate {
+            hasEnd = true
+            endDate = end
+        }
         g.endEpochDay = hasEnd ? GoalLogic.epochDay(endDate) : -1
         g.remindOn = remindOn
         g.remindMinute = (c.hour ?? 21) * 60 + (c.minute ?? 0)

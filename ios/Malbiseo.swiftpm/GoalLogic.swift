@@ -168,6 +168,9 @@ enum GoalLogic {
         return t
     }
 
+    /// 숫자 목표인데 기한이 없어서 하루 목표액을 못 보여 줄 때
+    static func needsDeadline(_ g: Goal) -> Bool { !g.isHabit && g.cumulative && g.endEpochDay < 0 && g.target > 0 }
+
     /// 입력칸 숫자에 천 단위 쉼표 ("32500000" → "32,500,000"). 숫자만 있을 때만 바꾼다
     static func formatInput(_ raw: String) -> String {
         let digits = raw.replacingOccurrences(of: ",", with: "")
