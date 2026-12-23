@@ -94,7 +94,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
 
-private val quickCommands = listOf("오늘 일정", "내일 일정", "회의 시작", "메모", "지금 몇 시야")
+private val quickCommands = listOf("오늘 일정", "내일 일정", "회의 시작", "메모", "목표 어때", "지금 몇 시야")
 
 @Composable
 fun ChatScreen(onNavigate: (String) -> Unit) {

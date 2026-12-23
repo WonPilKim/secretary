@@ -1,0 +1,706 @@
+package com.malbiseo.ui.goal
+
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.malbiseo.data.Goal
+import com.malbiseo.data.GoalLog
+import com.malbiseo.reminder.GoalReminder
+import com.malbiseo.ui.auth.LocalUserData
+import com.malbiseo.ui.common.AppCard
+import com.malbiseo.ui.common.ConfirmDialog
+import com.malbiseo.ui.common.EmptyState
+import com.malbiseo.ui.common.Pill
+import com.malbiseo.ui.common.ScreenHeader
+import com.malbiseo.ui.common.formatDate
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+// ───────────────────────── 목록 ─────────────────────────
+
+@Composable
+fun GoalListScreen(onOpen: (Long) -> Unit, onAdd: () -> Unit) {
+    val context = LocalContext.current
+    val repo = LocalUserData.current.goals
+    val goals by remember { repo.all() }.collectAsState(initial = null)
+    val logs by remember { repo.allLogs() }.collectAsState(initial = emptyList())
+    var recordFor by remember { mutableStateOf<Goal?>(null) }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader("목표", subtitle = "매일 조금씩, 꾸준히")
+            val list = goals
+            when {
+                list == null -> Unit
+                list.isEmpty() -> EmptyState(
+                    Icons.Filled.Flag,
+                    "아직 목표가 없어요",
+                    "아래 + 버튼으로 목표를 만들어 보세요.\n예: 2년 안에 1억 모으기, 체중 65kg, 매일 운동하기",
+                )
+                else -> LazyColumn(
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(list, key = { it.id }) { g ->
+                        val p = GoalLogic.progress(g, logs)
+                        val todayLog = logs.firstOrNull { it.goalId == g.id && it.date == GoalLogic.today() }
+                        GoalCard(
+                            goal = g,
+                            progress = p,
+                            logs = logs,
+                            onClick = { onOpen(g.id) },
+                            onQuick = {
+                                if (g.isHabit) GoalRecorder.setHabit(context, repo, g, todayLog, done = !p.loggedToday)
+                                else recordFor = g
+                            },
+                        )
+                    }
+                    item {
+                        Text(
+                            "🎤 비서에게 \"오늘 5만 원 저축했어\", \"운동했어\", \"몸무게 72키로\"처럼 말해도 기록돼요.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(4.dp),
+                        )
+                    }
+                }
+            }
+        }
+        FloatingActionButton(
+            onClick = onAdd,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
+        ) { Icon(Icons.Filled.Add, contentDescription = "목표 추가") }
+    }
+
+    recordFor?.let { g ->
+        val todayLog = logs.firstOrNull { it.goalId == g.id && it.date == GoalLogic.today() }
+        NumberRecordDialog(
+            goal = g,
+            todayLog = todayLog,
+            onDismiss = { recordFor = null },
+            onSave = { v, note ->
+                GoalRecorder.recordNumber(context, repo, g, todayLog, v, note)
+                recordFor = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun GoalCard(goal: Goal, progress: GoalLogic.Progress, logs: List<GoalLog>, onClick: () -> Unit, onQuick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    AppCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(goal.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 2)
+                GoalLogic.dDay(goal)?.let { Pill(it) }
+            }
+            if (!goal.isHabit || goal.target > 0) ProgressBar(progress.ratio)
+            if (goal.isHabit) WeekDots(goal, logs)
+            Text(GoalLogic.summary(goal, progress), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (progress.loggedToday) "✓ 오늘 기록했어요" else "오늘 아직 기록 안 했어요",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (progress.loggedToday) colors.primary else colors.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                FilledTonalButton(onClick = onQuick) {
+                    Text(
+                        when {
+                            !goal.isHabit -> "기록"
+                            progress.loggedToday -> "체크 취소"
+                            else -> "오늘 했어요"
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProgressBar(ratio: Double) {
+    LinearProgressIndicator(
+        progress = { ratio.toFloat() },
+        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
+        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+    )
+}
+
+/** 매일 체크 목표: 최근 7일 동그라미 (한 날은 채움) */
+@Composable
+private fun WeekDots(goal: Goal, logs: List<GoalLog>, days: Int = 7) {
+    val done = logs.filter { it.goalId == goal.id && it.done }.map { it.date }.toSet()
+    val today = LocalDate.now()
+    val colors = MaterialTheme.colorScheme
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (i in days - 1 downTo 0) {
+            val d = today.minusDays(i.toLong())
+            val on = d.toString() in done
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.size(26.dp).clip(CircleShape)
+                        .background(if (on) colors.primary else colors.surfaceVariant)
+                        .semantics { contentDescription = "${formatDate(d)} ${if (on) "했어요" else "안 했어요"}" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
+                }
+                Text(
+                    d.format(DateTimeFormatter.ofPattern("E", Locale.KOREA)),
+                    fontSize = 10.sp,
+                    color = if (d == today) colors.primary else colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NumberRecordDialog(goal: Goal, todayLog: GoalLog?, onDismiss: () -> Unit, onSave: (Double, String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf(todayLog?.note.orEmpty()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val parsed = GoalLogic.parseNumber(text)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(goal.title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                todayLog?.value?.let {
+                    Text(
+                        (if (goal.cumulative) "오늘 지금까지 +" else "오늘 기록: ") + GoalLogic.amount(it, goal.unit),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it; error = null },
+                    label = { Text(numberLabel(goal)) },
+                    placeholder = { Text(if (goal.unit == "원") "예: 5만, 50000" else "예: 72.5") },
+                    singleLine = true,
+                    isError = error != null,
+                    supportingText = {
+                        Text(error ?: parsed?.let { "= ${GoalLogic.amount(it, goal.unit)}" }.orEmpty())
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = if (goal.unit == "원") KeyboardType.Text else KeyboardType.Decimal),
+                )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("한 줄 메모 (선택)") },
+                    singleLine = true,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val v = parsed
+                if (v == null) error = "숫자를 입력해 주세요." else onSave(v, note.trim())
+            }) { Text("기록") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
+    )
+}
+
+private fun numberLabel(goal: Goal): String {
+    val u = if (goal.unit.isNotEmpty()) " (${goal.unit})" else ""
+    return if (goal.cumulative) "오늘 더할 값$u" else "오늘 값$u"
+}
+
+// ───────────────────────── 상세 ─────────────────────────
+
+@Composable
+fun GoalDetailScreen(id: Long, onEdit: () -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val repo = LocalUserData.current.goals
+    val goal by remember(id) { repo.observe(id) }.collectAsState(initial = null)
+    val allLogs by remember { repo.allLogs() }.collectAsState(initial = emptyList())
+    var toDelete by remember { mutableStateOf<GoalLog?>(null) }
+
+    val g = goal
+    Column(Modifier.fillMaxSize().imePadding()) {
+        ScreenHeader(g?.title ?: "목표", onBack = onBack) {
+            IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "목표 수정") }
+        }
+        if (g == null) return@Column
+        val logs = allLogs.filter { it.goalId == g.id }.sortedByDescending { it.date }
+        val p = GoalLogic.progress(g, allLogs)
+        val todayLog = logs.firstOrNull { it.date == GoalLogic.today() }
+
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // 진행 상황
+            AppCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val big = if (g.isHabit && g.target <= 0) "🔥 ${p.streak}일 연속" else "${(p.ratio * 100).toInt()}%"
+                    Text(big, fontSize = 34.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    if (!g.isHabit || g.target > 0) ProgressBar(p.ratio)
+                    Text(GoalLogic.summary(g, p), style = MaterialTheme.typography.bodyMedium)
+                    GoalLogic.remaining(g, p)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
+                    val end = if (g.endEpochDay >= 0) "${formatDate(LocalDate.ofEpochDay(g.endEpochDay))}까지 · ${GoalLogic.dDay(g)}" else "기한 없음"
+                    val remind = if (g.remindOn) " · 매일 ${timeLabel(g.remindMinute)} 알림" else ""
+                    Text(end + remind, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            // 오늘 기록
+            AppCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("오늘 기록", style = MaterialTheme.typography.titleMedium)
+                    if (g.isHabit) HabitToday(todayLog, onSet = { done, note ->
+                        GoalRecorder.setHabit(context, repo, g, todayLog, done, note)
+                    })
+                    else NumberToday(g, todayLog, onSave = { v, note ->
+                        GoalRecorder.recordNumber(context, repo, g, todayLog, v, note)
+                    })
+                }
+            }
+
+            if (g.isHabit) {
+                Text("최근 4주", style = MaterialTheme.typography.titleMedium)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // 4줄 × 7일 (맨 아래 줄이 이번 주)
+                    for (week in 3 downTo 0) WeekRow(g, allLogs, endDaysAgo = week * 7)
+                }
+            }
+
+            Text("기록", style = MaterialTheme.typography.titleMedium)
+            if (logs.isEmpty()) {
+                Text("아직 기록이 없어요.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            logs.take(60).forEach { log ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(formatDate(LocalDate.parse(log.date)), style = MaterialTheme.typography.labelLarge)
+                        val v = when {
+                            g.isHabit -> if (log.done) "✓ 했어요" else "안 했어요"
+                            log.value == null -> ""
+                            g.cumulative -> "+" + GoalLogic.amount(log.value, g.unit)
+                            else -> GoalLogic.amount(log.value, g.unit)
+                        }
+                        Text(
+                            listOf(v, log.note).filter { it.isNotBlank() }.joinToString(" · "),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    IconButton(onClick = { toDelete = log }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "${formatDate(LocalDate.parse(log.date))} 기록 삭제",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                HorizontalDivider()
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    val target = toDelete
+    if (target != null && g != null) {
+        ConfirmDialog(
+            title = "기록 삭제",
+            text = "${formatDate(LocalDate.parse(target.date))} 기록을 지울까요?",
+            onConfirm = { GoalRecorder.delete(context, repo, g, target); toDelete = null },
+            onDismiss = { toDelete = null },
+        )
+    }
+}
+
+@Composable
+private fun WeekRow(goal: Goal, logs: List<GoalLog>, endDaysAgo: Int) {
+    val done = logs.filter { it.goalId == goal.id && it.done }.map { it.date }.toSet()
+    val today = LocalDate.now()
+    val colors = MaterialTheme.colorScheme
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (i in endDaysAgo + 6 downTo endDaysAgo) {
+            val d = today.minusDays(i.toLong())
+            val on = d.toString() in done
+            Box(
+                Modifier.size(34.dp).clip(RoundedCornerShape(8.dp))
+                    .background(if (on) colors.primary else colors.surfaceVariant)
+                    .semantics { contentDescription = "${formatDate(d)} ${if (on) "했어요" else "안 했어요"}" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "${d.dayOfMonth}",
+                    fontSize = 11.sp,
+                    color = if (on) colors.onPrimary else colors.onSurfaceVariant,
+                    fontWeight = if (d == today) FontWeight.Bold else FontWeight.Normal,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HabitToday(todayLog: GoalLog?, onSet: (Boolean, String) -> Unit) {
+    val done = todayLog?.done == true
+    var note by remember(todayLog?.note) { mutableStateOf(todayLog?.note.orEmpty()) }
+    Button(onClick = { onSet(!done, note.trim()) }, modifier = Modifier.fillMaxWidth()) {
+        Icon(Icons.Filled.Check, contentDescription = null)
+        Spacer(Modifier.width(6.dp))
+        Text(if (done) "오늘 했어요 ✓ (누르면 취소)" else "오늘 했어요")
+    }
+    OutlinedTextField(
+        value = note,
+        onValueChange = { note = it },
+        label = { Text("한 줄 메모 (선택)") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        trailingIcon = {
+            if (note.trim() != todayLog?.note.orEmpty()) TextButton(onClick = { onSet(done, note.trim()) }) { Text("저장") }
+        },
+    )
+}
+
+@Composable
+private fun NumberToday(goal: Goal, todayLog: GoalLog?, onSave: (Double, String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var note by remember(todayLog?.note) { mutableStateOf(todayLog?.note.orEmpty()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val parsed = GoalLogic.parseNumber(text)
+    todayLog?.value?.let {
+        Text(
+            (if (goal.cumulative) "오늘 지금까지 +" else "오늘 기록: ") + GoalLogic.amount(it, goal.unit),
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { text = it; error = null },
+        label = { Text(numberLabel(goal)) },
+        placeholder = { Text(if (goal.unit == "원") "예: 5만, 50000" else "예: 72.5") },
+        singleLine = true,
+        isError = error != null,
+        supportingText = { Text(error ?: parsed?.let { "= ${GoalLogic.amount(it, goal.unit)}" }.orEmpty()) },
+        keyboardOptions = KeyboardOptions(keyboardType = if (goal.unit == "원") KeyboardType.Text else KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = note,
+        onValueChange = { note = it },
+        label = { Text("한 줄 메모 (선택)") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Button(
+        onClick = {
+            val v = parsed
+            if (v == null) error = "숫자를 입력해 주세요."
+            else { onSave(v, note.trim()); text = "" }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("기록하기") }
+}
+
+private fun timeLabel(minute: Int): String =
+    LocalTime.of(minute / 60, minute % 60).format(DateTimeFormatter.ofPattern("a h:mm", Locale.KOREA))
+
+// ───────────────────────── 추가 / 수정 ─────────────────────────
+
+@Composable
+fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
+    val context = LocalContext.current
+    val repo = LocalUserData.current.goals
+    val scope = rememberCoroutineScope()
+    val isNew = id == 0L
+
+    var original by remember { mutableStateOf<Goal?>(null) }
+    var loaded by rememberSaveable { mutableStateOf(false) }
+    var title by rememberSaveable { mutableStateOf("") }
+    var habit by rememberSaveable { mutableStateOf(false) }
+    var cumulative by rememberSaveable { mutableStateOf(true) }
+    var unit by rememberSaveable { mutableStateOf("원") }
+    var targetText by rememberSaveable { mutableStateOf("") }
+    var startText by rememberSaveable { mutableStateOf("") }
+    var endDay by rememberSaveable { mutableLongStateOf(-1L) }
+    var remindOn by rememberSaveable { mutableStateOf(true) }
+    var remindMinute by rememberSaveable { mutableIntStateOf(21 * 60) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var askDelete by remember { mutableStateOf(false) }
+
+    LaunchedEffect(id) {
+        if (!isNew && !loaded) {
+            repo.get(id)?.let { g ->
+                original = g
+                title = g.title
+                habit = g.isHabit
+                cumulative = g.cumulative
+                unit = g.unit
+                targetText = if (g.target > 0) plain(g.target) else ""
+                startText = if (!g.cumulative) plain(g.startValue) else ""
+                endDay = g.endEpochDay
+                remindOn = g.remindOn
+                remindMinute = g.remindMinute
+            }
+        } else if (!isNew) {
+            original = repo.get(id)
+        }
+        loaded = true
+    }
+
+    val guess = remember(title) { GoalGuess.from(title) }
+
+    fun applyGuess() {
+        habit = guess.habit
+        if (!guess.habit) {
+            guess.unit?.let { unit = it }
+            cumulative = guess.cumulative
+            guess.target?.let { targetText = plain(it) }
+        }
+        guess.endDay?.let { endDay = it.toEpochDay() }
+    }
+
+    fun save() {
+        val t = title.trim()
+        if (t.isEmpty()) { error = "목표를 적어 주세요."; return }
+        val target = GoalLogic.parseNumber(targetText) ?: 0.0
+        val start = GoalLogic.parseNumber(startText) ?: 0.0
+        if (!habit && target <= 0.0) { error = "목표 값을 숫자로 적어 주세요."; return }
+        if (!habit && !cumulative && startText.isBlank()) { error = "지금 값을 적어 주세요. (예: 지금 체중)"; return }
+        scope.launch {
+            val base = original ?: Goal(title = t)
+            val g = base.copy(
+                title = t,
+                kind = if (habit) Goal.HABIT else Goal.NUMBER,
+                unit = if (habit) "" else unit.trim(),
+                target = target,
+                startValue = if (!habit && !cumulative) start else 0.0,
+                cumulative = habit || cumulative,
+                endEpochDay = endDay,
+                remindOn = remindOn,
+                remindMinute = remindMinute,
+            )
+            val saved = if (original == null) g.copy(id = repo.insert(g)) else g.also { repo.update(it) }
+            val logged = runCatching { repo.getLog(saved.id, GoalLogic.today()) }.getOrNull()
+                ?.let { it.done || it.value != null } ?: false
+            GoalReminder.schedule(context, saved, logged)
+            onDone()
+        }
+    }
+
+    Column(Modifier.fillMaxSize().imePadding()) {
+        ScreenHeader(if (isNew) "목표 만들기" else "목표 수정", onBack = onDone) {
+            if (!isNew) IconButton(onClick = { askDelete = true }) { Icon(Icons.Filled.Delete, contentDescription = "목표 삭제") }
+        }
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it; error = null },
+                label = { Text("목표") },
+                placeholder = { Text("예: 2년 안에 1억 모으기") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (isNew && guess.useful) {
+                AssistChip(
+                    onClick = { applyGuess() },
+                    label = { Text("자동으로 채우기: ${guess.label()}") },
+                    leadingIcon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                )
+            }
+
+            Text("기록 방식", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !habit, onClick = { habit = false }, label = { Text("숫자 목표") })
+                FilterChip(selected = habit, onClick = { habit = true }, label = { Text("매일 체크") })
+            }
+
+            if (!habit) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = cumulative, onClick = { cumulative = true }, label = { Text("쌓아가기 (저축)") })
+                    FilterChip(selected = !cumulative, onClick = { cumulative = false }, label = { Text("현재 값 (체중)") })
+                }
+                Text(
+                    if (cumulative) "매일 넣은 만큼 더해서 목표까지 얼마나 왔는지 보여 줘요."
+                    else "매일 그날 값을 적으면, 시작 값에서 목표 값까지 얼마나 왔는지 보여 줘요.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = unit,
+                    onValueChange = { unit = it.take(6) },
+                    label = { Text("단위") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("원", "kg", "km", "쪽", "회").forEach { u ->
+                        FilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(u) })
+                    }
+                }
+                if (!cumulative) {
+                    OutlinedTextField(
+                        value = startText,
+                        onValueChange = { startText = it; error = null },
+                        label = { Text("지금 값 (시작)") },
+                        placeholder = { Text("예: 75") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                OutlinedTextField(
+                    value = targetText,
+                    onValueChange = { targetText = it; error = null },
+                    label = { Text("목표 값") },
+                    placeholder = { Text(if (unit == "원") "예: 1억, 5000만" else "예: 65") },
+                    singleLine = true,
+                    supportingText = { GoalLogic.parseNumber(targetText)?.let { Text("= ${GoalLogic.amount(it, unit)}") } },
+                    keyboardOptions = KeyboardOptions(keyboardType = if (unit == "원") KeyboardType.Text else KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                OutlinedTextField(
+                    value = targetText,
+                    onValueChange = { targetText = it },
+                    label = { Text("목표 일수 (선택)") },
+                    placeholder = { Text("예: 100") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Text("기한", style = MaterialTheme.typography.titleSmall)
+            val today = LocalDate.now()
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = endDay < 0, onClick = { endDay = -1L }, label = { Text("없음") })
+                FilterChip(selected = false, onClick = { endDay = today.plusMonths(6).toEpochDay() }, label = { Text("6개월") })
+                FilterChip(selected = false, onClick = { endDay = today.plusYears(1).toEpochDay() }, label = { Text("1년") })
+                FilterChip(selected = false, onClick = { endDay = today.plusYears(2).toEpochDay() }, label = { Text("2년") })
+            }
+            OutlinedButton(onClick = {
+                val d = if (endDay >= 0) LocalDate.ofEpochDay(endDay) else today.plusMonths(1)
+                DatePickerDialog(
+                    context,
+                    { _, y, m, day -> endDay = LocalDate.of(y, m + 1, day).toEpochDay() },
+                    d.year, d.monthValue - 1, d.dayOfMonth,
+                ).show()
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (endDay >= 0) "${LocalDate.ofEpochDay(endDay).year}년 ${formatDate(LocalDate.ofEpochDay(endDay))}까지" else "날짜 고르기")
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Notifications, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("매일 알림", style = MaterialTheme.typography.titleSmall)
+                    Text("오늘 기록하지 않았을 때만 알려 드려요.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = remindOn, onCheckedChange = { remindOn = it })
+            }
+            if (remindOn) {
+                OutlinedButton(onClick = {
+                    TimePickerDialog(
+                        context,
+                        { _, h, m -> remindMinute = h * 60 + m },
+                        remindMinute / 60, remindMinute % 60, false,
+                    ).show()
+                }, modifier = Modifier.fillMaxWidth()) { Text("매일 ${timeLabel(remindMinute)}") }
+            }
+
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Button(onClick = { save() }, modifier = Modifier.fillMaxWidth()) { Text("저장") }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    if (askDelete) {
+        ConfirmDialog(
+            title = "목표 삭제",
+            text = "이 목표와 지금까지의 기록을 모두 지울까요?",
+            onConfirm = {
+                askDelete = false
+                val o = original
+                scope.launch {
+                    if (o != null) {
+                        GoalReminder.cancel(context, o.id)
+                        repo.delete(o)
+                    }
+                    onDeleted()
+                }
+            },
+            onDismiss = { askDelete = false },
+        )
+    }
+}
+
+/** 1.0E8 대신 "100000000", 72.5 는 그대로 */
+private fun plain(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else v.toString()

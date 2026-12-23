@@ -8,11 +8,14 @@ final class AppModel: ObservableObject {
     @Published var memos: [Memo] = [] { didSet { persist() } }
     @Published var meetings: [Meeting] = [] { didSet { persist() } }
     @Published var schedules: [Schedule] = [] { didSet { persist() } }
+    @Published var goals: [Goal] = [] { didSet { persist() } }
+    @Published var goalLogs: [GoalLog] = [] { didSet { persist() } }
     /// 비서 대화 (앱이 켜져 있는 동안 유지, 탭을 바꿔도 남음)
     @Published var chat: [ChatMessage] = []
     /// 비서에서 "회의 시작" / "일정 추가" 를 말하면 해당 화면을 연다
     @Published var openRecorder = false
     @Published var openNewSchedule = false
+    @Published var openNewGoal = false
     @Published var loading = false
     @Published var errorMessage: String?
     /// true 가 되면 메인 화면이 App Store 별점 창을 띄운다 (ReviewPrompt 조건 충족 시)
@@ -38,6 +41,8 @@ final class AppModel: ObservableObject {
                 memos = snap.memos
                 meetings = snap.meetings
                 schedules = snap.schedules
+                goals = snap.goals ?? []
+                goalLogs = snap.goalLogs ?? []
                 restoring = false
             }
         }
@@ -78,6 +83,7 @@ final class AppModel: ObservableObject {
     /// 다가오는 일정 알림을 모두 다시 예약 (전날 알림 설정을 바꿨을 때 등)
     func rescheduleReminders() async {
         await Reminders.rescheduleAll(schedules)
+        await Reminders.scheduleGoals(goals, logs: goalLogs)
     }
 
     func signOut() {
@@ -87,6 +93,8 @@ final class AppModel: ObservableObject {
         memos = []
         meetings = []
         schedules = []
+        goals = []
+        goalLogs = []
         chat = []
         Reminders.cancelAll()
         SecureStore.delete(storeKey)
@@ -103,14 +111,19 @@ final class AppModel: ObservableObject {
             async let m = FirebaseREST.memos(s)
             async let mt = FirebaseREST.meetings(s)
             async let sc = FirebaseREST.schedules(s)
+            async let gs = FirebaseREST.goals(s)
+            async let gl = FirebaseREST.goalLogs(s)
             let n = try await name
             // 이름이 없으면 이메일 대신 "회원" (안드로이드 앱과 같은 규칙)
             userName = (n?.isEmpty == false) ? n! : (s.loginId.contains("@") ? "회원" : s.loginId)
             memos = try await m
             meetings = try await mt
             schedules = try await sc
+            goals = try await gs
+            goalLogs = try await gl
             // 안드로이드에서 만든 일정까지 이 기기 알림에 등록
             await Reminders.rescheduleAll(schedules)
+            await Reminders.scheduleGoals(goals, logs: goalLogs)
         } catch {
             // 인터넷이 끊겼으면 저장해 둔 기록을 그대로 보여준다
             if let e = error as? AppError, e.offline, !(memos.isEmpty && meetings.isEmpty && schedules.isEmpty) {
@@ -235,6 +248,85 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: 목표
+
+    func todayLog(_ g: Goal) -> GoalLog? {
+        let k = GoalLogic.todayKey()
+        return goalLogs.first { $0.goalId == g.id && $0.date == k }
+    }
+
+    func saveGoal(_ g: Goal) async -> Bool {
+        do {
+            let s = try await validSession()
+            try await FirebaseREST.saveGoal(s, g)
+            if let i = goals.firstIndex(where: { $0.id == g.id }) { goals[i] = g } else { goals.append(g) }
+            await Reminders.scheduleGoals(goals, logs: goalLogs)
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    func deleteGoal(_ g: Goal) async {
+        do {
+            let s = try await validSession()
+            let logIds = goalLogs.filter { $0.goalId == g.id }.map { $0.id }
+            try await FirebaseREST.deleteGoal(s, id: g.id, logIds: logIds)
+            goals.removeAll { $0.id == g.id }
+            goalLogs.removeAll { $0.goalId == g.id }
+            await Reminders.scheduleGoals(goals, logs: goalLogs)
+        } catch {
+            handle(error)
+        }
+    }
+
+    /// 숫자 기록: 쌓아가기(저축)는 오늘 값에 더하고, 현재 값(체중)은 오늘 값으로 바꾼다
+    @discardableResult
+    func recordNumber(_ g: Goal, input: Double, note: String? = nil) async -> GoalLog? {
+        let old = todayLog(g)
+        let v = g.cumulative ? (old?.value ?? 0) + input : input
+        let log = GoalLog(goalId: g.id, date: GoalLogic.todayKey(), value: v, done: true, note: note ?? old?.note ?? "")
+        return await storeLog(log) ? log : nil
+    }
+
+    /// 매일 체크: 오늘 했어요 / 취소
+    @discardableResult
+    func setHabit(_ g: Goal, done: Bool, note: String? = nil) async -> Bool {
+        let n = note ?? todayLog(g)?.note ?? ""
+        let log = GoalLog(goalId: g.id, date: GoalLogic.todayKey(), value: nil, done: done, note: n)
+        if !done && n.trimmingCharacters(in: .whitespaces).isEmpty {
+            await deleteGoalLog(log)
+            return true
+        }
+        return await storeLog(log)
+    }
+
+    func deleteGoalLog(_ log: GoalLog) async {
+        do {
+            let s = try await validSession()
+            try await FirebaseREST.deleteGoalLog(s, id: log.id)
+            goalLogs.removeAll { $0.id == log.id }
+            await Reminders.scheduleGoals(goals, logs: goalLogs)
+        } catch {
+            handle(error)
+        }
+    }
+
+    private func storeLog(_ log: GoalLog) async -> Bool {
+        do {
+            let s = try await validSession()
+            try await FirebaseREST.saveGoalLog(s, log)
+            if let i = goalLogs.firstIndex(where: { $0.id == log.id }) { goalLogs[i] = log } else { goalLogs.append(log) }
+            noteSuccess()
+            await Reminders.scheduleGoals(goals, logs: goalLogs)
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
     func items(on day: Date) -> [Schedule] {
         schedules.filter { Calendar.current.isDate($0.startAt, inSameDayAs: day) }
     }
@@ -268,6 +360,7 @@ final class AppModel: ObservableObject {
     /// 지금 기록을 폰에 보관 (로그인 중일 때만)
     private func persist() {
         guard !restoring, let uid = session?.uid else { return }
-        LocalSnapshot(name: userName, memos: memos, meetings: meetings, schedules: schedules).save(uid: uid)
+        LocalSnapshot(name: userName, memos: memos, meetings: meetings, schedules: schedules,
+                      goals: goals, goalLogs: goalLogs).save(uid: uid)
     }
 }

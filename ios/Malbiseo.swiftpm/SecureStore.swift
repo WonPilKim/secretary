@@ -51,6 +51,9 @@ struct LocalSnapshot: Codable {
     var memos: [Memo]
     var meetings: [Meeting]
     var schedules: [Schedule]
+    /// 예전 버전 파일에는 없어서 선택값
+    var goals: [Goal]? = nil
+    var goalLogs: [GoalLog]? = nil
 
     private static func url(_ uid: String) -> URL? {
         guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }

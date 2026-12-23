@@ -10,6 +10,8 @@ import com.google.firebase.firestore.FirebaseFirestore
  *   users/{uid}/memos/{id}
  *   users/{uid}/meetings/{id}
  *   users/{uid}/schedules/{id}
+ *   users/{uid}/goals/{id}
+ *   users/{uid}/goalLogs/{goalId_yyyy-MM-dd}
  */
 class UserData(val uid: String) {
     private val root = FirebaseFirestore.getInstance().collection("users").document(uid)
@@ -17,4 +19,5 @@ class UserData(val uid: String) {
     val memos = MemoRepository(root.collection("memos"))
     val meetings = MeetingRepository(root.collection("meetings"))
     val schedules = ScheduleRepository(root.collection("schedules"))
+    val goals = GoalRepository(root.collection("goals"), root.collection("goalLogs"))
 }

@@ -1,9 +1,9 @@
 import SwiftUI
 import StoreKit
 
-/// 안드로이드 앱과 같은 아래 탭 5개: 비서 · 메모 · 회의록 · 일정 · 설정
+/// 안드로이드 앱과 같은 아래 탭 6개: 비서 · 메모 · 회의록 · 일정 · 목표 · 설정
 enum AppTab: Hashable, CaseIterable {
-    case assistant, memos, meetings, schedule, settings
+    case assistant, memos, meetings, schedule, goals, settings
 
     var title: String {
         switch self {
@@ -11,6 +11,7 @@ enum AppTab: Hashable, CaseIterable {
         case .memos: return "메모"
         case .meetings: return "회의록"
         case .schedule: return "일정"
+        case .goals: return "목표"
         case .settings: return "설정"
         }
     }
@@ -21,6 +22,7 @@ enum AppTab: Hashable, CaseIterable {
         case .memos: return "note.text"
         case .meetings: return "waveform"
         case .schedule: return "calendar"
+        case .goals: return "flag.fill"
         case .settings: return "gearshape.fill"
         }
     }
@@ -40,6 +42,7 @@ struct MainTabView: View {
                 MemoTabView().opacity(tab == .memos ? 1 : 0).allowsHitTesting(tab == .memos)
                 MeetingTabView().opacity(tab == .meetings ? 1 : 0).allowsHitTesting(tab == .meetings)
                 ScheduleTabView().opacity(tab == .schedule ? 1 : 0).allowsHitTesting(tab == .schedule)
+                GoalTabView().opacity(tab == .goals ? 1 : 0).allowsHitTesting(tab == .goals)
                 SettingsTabView().opacity(tab == .settings ? 1 : 0).allowsHitTesting(tab == .settings)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -75,7 +78,7 @@ struct BottomBar: View {
                             Image(systemName: t.icon)
                                 .font(.system(size: 18, weight: .semibold))
                                 .foregroundColor(tab == t ? .onBrandContainer : .subText)
-                                .frame(width: 60, height: 30)
+                                .frame(width: 52, height: 30)
                                 .background(tab == t ? Color.brandContainer : Color.clear)
                                 .clipShape(Capsule())
                             Text(t.title)

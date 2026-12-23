@@ -1,5 +1,6 @@
 package com.malbiseo
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,10 +11,12 @@ import androidx.compose.runtime.getValue
 import com.malbiseo.ui.AppRoot
 import com.malbiseo.ui.theme.MalbiseoTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        readOpenGoal(intent)
         enableEdgeToEdge()
         setContent {
             MalbiseoTheme {
@@ -28,5 +31,23 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readOpenGoal(intent)
+    }
+
+    /** 목표 알림을 눌러 열었으면 그 목표 화면으로 */
+    private fun readOpenGoal(intent: Intent?) {
+        val id = intent?.getLongExtra(EXTRA_OPEN_GOAL, -1L) ?: -1L
+        if (id > 0) openGoal.value = id
+    }
+
+    companion object {
+        const val EXTRA_OPEN_GOAL = "open_goal"
+
+        /** 열어야 할 목표 id (화면이 열고 나면 null 로 되돌림) */
+        val openGoal = MutableStateFlow<Long?>(null)
     }
 }

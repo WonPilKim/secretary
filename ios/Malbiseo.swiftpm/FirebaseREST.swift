@@ -52,6 +52,42 @@ struct Schedule: Identifiable, Codable {
     var done: Bool
 }
 
+/// 목표 (안드로이드 Goal 과 같은 필드). kind: "number" 숫자 목표, "habit" 매일 체크
+struct Goal: Identifiable, Codable, Equatable {
+    let id: String
+    var title: String
+    var kind: String = "number"
+    /// 숫자 목표 단위 ("원", "kg" …)
+    var unit: String = ""
+    /// 숫자 목표: 목표 값, 매일 체크: 목표 일수 (0 이면 없음)
+    var target: Double = 0
+    /// 현재 값 방식(체중)의 시작 값
+    var startValue: Double = 0
+    /// true: 기록을 더해 간다 (저축), false: 그날 값으로 바뀐다 (체중)
+    var cumulative: Bool = true
+    /// 마감일 (1970-01-01 부터 날 수), -1 이면 없음
+    var endEpochDay: Int64 = -1
+    var remindOn: Bool = true
+    /// 매일 알림 시각 (분, 21:00 = 1260)
+    var remindMinute: Int = 21 * 60
+    var createdAt: Date = Date()
+
+    var isHabit: Bool { kind == "habit" }
+}
+
+/// 목표의 하루 기록. 문서 id = "{goalId}_{yyyy-MM-dd}"
+struct GoalLog: Identifiable, Codable, Equatable {
+    let goalId: String
+    /// yyyy-MM-dd
+    let date: String
+    var value: Double?
+    var done: Bool
+    var note: String
+    var updatedAt: Date = Date()
+
+    var id: String { "\(goalId)_\(date)" }
+}
+
 enum FirebaseREST {
 
     // MARK: 로그인
@@ -139,7 +175,7 @@ enum FirebaseREST {
         guard fresh.uid == current.uid else { throw AppError(message: "계정 정보가 맞지 않아요.") }
 
         let docsRoot = "projects/\(FirebaseConfig.projectId)/databases/(default)/documents/"
-        for col in ["memos", "meetings", "schedules"] {
+        for col in ["memos", "meetings", "schedules", "goals", "goalLogs"] {
             let ids = try await list(fresh, col, orderBy: "__name__").map { $0.0 }
             var i = 0
             while i < ids.count {
@@ -246,6 +282,30 @@ enum FirebaseREST {
         }
     }
 
+    /// 내 목표 (만든 순)
+    static func goals(_ s: Session) async throws -> [Goal] {
+        try await list(s, "goals", orderBy: "createdAt").map { (id, f) -> Goal in
+            Goal(id: id, title: str(f["title"]), kind: str(f["kind"]).isEmpty ? "number" : str(f["kind"]),
+                 unit: str(f["unit"]), target: double(f["target"]), startValue: double(f["startValue"]),
+                 cumulative: (f["cumulative"] as? [String: Any])?["booleanValue"] as? Bool ?? true,
+                 endEpochDay: int(f["endEpochDay"], default: -1),
+                 remindOn: (f["remindOn"] as? [String: Any])?["booleanValue"] as? Bool ?? true,
+                 remindMinute: Int(int(f["remindMinute"], default: 21 * 60)), createdAt: date(f["createdAt"]))
+        }
+    }
+
+    /// 모든 목표의 기록
+    static func goalLogs(_ s: Session) async throws -> [GoalLog] {
+        try await list(s, "goalLogs", orderBy: "date").compactMap { (_, f) -> GoalLog? in
+            let d = str(f["date"])
+            guard !d.isEmpty, f["goalId"] != nil else { return nil }
+            let v = f["value"] as? [String: Any]
+            let value: Double? = (v == nil || v?["nullValue"] != nil) ? nil : double(v)
+            return GoalLog(goalId: String(int(f["goalId"])), date: d, value: value, done: bool(f["done"]),
+                           note: str(f["note"]), updatedAt: date(f["updatedAt"]))
+        }
+    }
+
     // MARK: Firestore 쓰기 (안드로이드 앱과 같은 필드 형식)
 
     /// 안드로이드와 같은 방식의 문서 ID (밀리초 × 1000 + 난수)
@@ -318,6 +378,53 @@ enum FirebaseREST {
         _ = try await send(s, method: "DELETE", path: "users/\(s.uid)/schedules/\(id)")
     }
 
+    /// 목표 저장 (새 목표면 만들고, 있으면 통째로 바꾼다)
+    static func saveGoal(_ s: Session, _ g: Goal) async throws {
+        _ = try await send(s, method: "PATCH", path: "users/\(s.uid)/goals/\(g.id)", body: [
+            "fields": [
+                "title": ["stringValue": g.title],
+                "kind": ["stringValue": g.kind],
+                "unit": ["stringValue": g.unit],
+                "target": ["doubleValue": g.target],
+                "startValue": ["doubleValue": g.startValue],
+                "cumulative": ["booleanValue": g.cumulative],
+                "endEpochDay": ["integerValue": String(g.endEpochDay)],
+                "remindOn": ["booleanValue": g.remindOn],
+                "remindMinute": ["integerValue": String(g.remindMinute)],
+                "createdAt": ["integerValue": ms(g.createdAt)],
+            ] as [String: Any],
+        ])
+    }
+
+    /// 목표와 그 기록을 한 번에 지운다
+    static func deleteGoal(_ s: Session, id: String, logIds: [String]) async throws {
+        let docsRoot = "projects/\(FirebaseConfig.projectId)/databases/(default)/documents/users/\(s.uid)/"
+        var writes = [["delete": docsRoot + "goals/\(id)"]]
+        writes += logIds.map { ["delete": docsRoot + "goalLogs/\($0)"] }
+        var i = 0
+        while i < writes.count {
+            try await commit(s, writes: Array(writes[i..<min(i + 400, writes.count)]))
+            i += 400
+        }
+    }
+
+    static func saveGoalLog(_ s: Session, _ log: GoalLog) async throws {
+        _ = try await send(s, method: "PATCH", path: "users/\(s.uid)/goalLogs/\(log.id)", body: [
+            "fields": [
+                "goalId": ["integerValue": log.goalId],
+                "date": ["stringValue": log.date],
+                "value": log.value.map { ["doubleValue": $0] as [String: Any] } ?? ["nullValue": NSNull()],
+                "done": ["booleanValue": log.done],
+                "note": ["stringValue": log.note],
+                "updatedAt": ["integerValue": ms(log.updatedAt)],
+            ] as [String: Any],
+        ])
+    }
+
+    static func deleteGoalLog(_ s: Session, id: String) async throws {
+        _ = try await send(s, method: "DELETE", path: "users/\(s.uid)/goalLogs/\(id)")
+    }
+
     private static func ms(_ d: Date) -> String { String(Int64(d.timeIntervalSince1970 * 1000)) }
 
     // MARK: Firestore 공통 도우미
@@ -346,6 +453,13 @@ enum FirebaseREST {
         if let s = m["integerValue"] as? String, let n = Int64(s) { return n }
         if let x = m["doubleValue"] as? Double { return Int64(x) }
         return d
+    }
+    private static func double(_ v: Any?) -> Double {
+        guard let m = v as? [String: Any] else { return 0 }
+        if let x = m["doubleValue"] as? Double { return x }
+        if let x = m["doubleValue"] as? NSNumber { return x.doubleValue }
+        if let s = m["integerValue"] as? String, let n = Double(s) { return n }
+        return 0
     }
     private static func bool(_ v: Any?) -> Bool {
         ((v as? [String: Any])?["booleanValue"] as? Bool) ?? false

@@ -39,7 +39,7 @@ struct AssistantView: View {
     /// 혹시 다시 켜지지 못한 경우를 위한 확인 (3초마다)
     private let wakeTick = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
 
-    private let quickCommands = ["오늘 일정", "내일 일정", "회의 시작", "메모", "지금 몇 시야"]
+    private let quickCommands = ["오늘 일정", "내일 일정", "회의 시작", "메모", "목표 어때", "지금 몇 시야"]
     /// 확인 질문 중에는 "네" / "아니요" 버튼을 보여준다 (키보드 없이도 답할 수 있게)
     private var chips: [String] {
         if let d = pendingDelete {
@@ -521,6 +521,111 @@ struct AssistantView: View {
         return out
     }
 
+    // MARK: 목표 (안드로이드 CommandHandler.goalCommand 와 같은 규칙)
+
+    private static let goalAdd = "(추가|만들|새로|세우|설정)"
+    private static let goalAsk = "(어때|어떻게|알려|보여|얼마|진행|현황|상황|확인|몇)"
+    private static let doneWord = "(했어|했다|했음|했습니다|했어요|완료|성공|지켰|끝냈|끝났|달성|체크|했지|함$|다녀왔|갔다\\s*왔)"
+    private static let notDone = "(안\\s*했|못\\s*했|실패|안\\s*지켰|못\\s*지켰)"
+    private static let moneyWord = "(저축|저금|모았|모음|모아|입금|넣었|적금|벌었|아꼈)"
+    private static let weightWord = "(kg|키로|킬로|체중|몸무게)"
+    private static let goalNoise: Set<String> = ["목표", "매일", "하루", "안에", "동안", "까지", "이내", "꾸준히", "나는", "난", "올해", "내년", "되기", "만들기"]
+
+    private func goalCommand(_ cmd: String) async -> String? {
+        if ["일정", "스케줄", "메모", "회의", "약속"].contains(where: { cmd.contains($0) }) { return nil }
+        let compact = cmd.replacingOccurrences(of: " ", with: "")
+        let mentionsGoal = cmd.contains("목표")
+        if mentionsGoal && matches(cmd, Self.goalAdd) {
+            tab = .goals
+            model.openNewGoal = true
+            return "목표 만들기 화면을 열게요."
+        }
+        let goals = model.goals
+        if mentionsGoal && (matches(cmd, Self.goalAsk) || compact == "목표") {
+            if goals.isEmpty {
+                tab = .goals
+                return "아직 목표가 없어요. 목표 화면에서 만들어 보세요."
+            }
+            var t = "목표 \(goals.count)개 진행 상황이에요."
+            for g in goals {
+                let p = GoalLogic.progress(g, model.goalLogs)
+                t += "\n• \(g.title): \(GoalLogic.summary(g, p))" + (p.loggedToday ? " ✓" : " (오늘 기록 전)")
+            }
+            return t
+        }
+        if goals.isEmpty {
+            if mentionsGoal { tab = .goals; return "목표 화면으로 이동할게요." }
+            return nil
+        }
+
+        let num = GoalLogic.parseNumber(cmd)
+        let isNotDone = matches(cmd, Self.notDone)
+        let candidates = goals.compactMap { g -> (Goal, Int)? in
+            let score = goalScore(g, cmd, compact, num)
+            let ok = g.isHabit ? (score >= 2 && (matches(cmd, Self.doneWord) || isNotDone))
+                               : (num != nil && score > 0 && !isNotDone)
+            return ok ? (g, score) : nil
+        }.sorted { $0.1 > $1.1 }
+        guard let best = candidates.first else {
+            if mentionsGoal { tab = .goals; return "목표 화면으로 이동할게요." }
+            return nil
+        }
+        if candidates.count > 1 && candidates[0].1 == candidates[1].1 {
+            return "어느 목표에 기록할까요? 목표 이름을 넣어서 다시 말씀해 주세요.\n"
+                + candidates.prefix(4).map { "• \($0.0.title)" }.joined(separator: "\n")
+        }
+        let g = best.0
+        if g.isHabit && isNotDone { return "괜찮아요! \"\(g.title)\" 내일은 꼭 해 봐요 💪" }
+
+        if g.isHabit {
+            guard await model.setHabit(g, done: true) else { return "기록하지 못했어요. 잠시 후 다시 시도해 주세요." }
+        } else {
+            guard await model.recordNumber(g, input: num ?? 0) != nil else { return "기록하지 못했어요. 잠시 후 다시 시도해 주세요." }
+        }
+        let p = GoalLogic.progress(g, model.goalLogs)
+        let tail = GoalLogic.remaining(g, p).map { "\n\($0)" } ?? ""
+        if g.isHabit { return "\"\(g.title)\" 오늘 완료! 🔥 \(p.streak)일 연속이에요.\(tail)" }
+        if g.cumulative {
+            return "\"\(g.title)\"에 오늘 +\(GoalLogic.amount(num ?? 0, g.unit)) 기록했어요.\n지금까지 \(GoalLogic.summary(g, p))\(tail)"
+        }
+        return "\"\(g.title)\" 오늘 \(GoalLogic.amount(model.todayLog(g)?.value ?? 0, g.unit)) 기록했어요.\(tail)"
+    }
+
+    /// 말이 이 목표 이야기인지 점수 (0 이면 아님)
+    private func goalScore(_ g: Goal, _ cmd: String, _ compact: String, _ num: Double?) -> Int {
+        var score = 0
+        for kw in goalKeywords(g.title) where compact.localizedCaseInsensitiveContains(kw) { score += 2 }
+        switch g.unit {
+        case "원":
+            if matches(cmd, Self.moneyWord) { score += 2 }
+            if num != nil && matches(cmd, "\\d\\s*(억|만|천|백)?\\s*원") { score += 1 }
+        case "kg":
+            if matches(cmd, Self.weightWord) { score += 2 }
+        case "":
+            break
+        default:
+            if num != nil && compact.contains(g.unit) { score += 1 }
+        }
+        return score
+    }
+
+    /// 목표 제목에서 찾을 말: "매일 운동하기" → [운동], "2년 안에 1억 모으기" → [모으]
+    private func goalKeywords(_ title: String) -> [String] {
+        title.split(separator: " ").compactMap { raw -> String? in
+            var w = String(raw).trimmingCharacters(in: CharacterSet(charactersIn: ",.!?\"'"))
+            if w.contains(where: { $0.isNumber }) || Self.goalNoise.contains(w) { return nil }
+            for p in Self.particles where w.hasSuffix(p) && w.count - p.count >= 2 {
+                w = String(w.dropLast(p.count))
+                break
+            }
+            for suf in ["하기", "기"] where w.hasSuffix(suf) && w.count > suf.count + 1 {
+                w = String(w.dropLast(suf.count))
+                break
+            }
+            return w.count >= 2 && !Self.goalNoise.contains(w) ? w : nil
+        }
+    }
+
     // MARK: "말비서" 호출
 
     /// 조건이 맞으면 호출 듣기를 (다시) 시작한다
@@ -659,6 +764,9 @@ struct AssistantView: View {
             return await saveMemo(content)
         }
 
+        // ── 목표: "오늘 5만 원 저축했어", "운동했어", "몸무게 72키로", "목표 어때" ──
+        if !saveIntent, let r = await goalCommand(cmd) { return r }
+
         // ── 일정 추가: "내일 오후 3시 치과 일정 추가" (메모 다음, "회의 일정 추가"를 위해 회의보다 먼저) ──
         if let r = ScheduleParser.parseAddRequest(cmd) { return startAdd(r) }
 
@@ -698,7 +806,7 @@ struct AssistantView: View {
             return "오늘은 \(Fmt.fullDate.string(from: Date())) 입니다."
         }
 
-        return "잘 못 알아들었어요. 다시 말씀해 주세요.\n예: \"메모 우유 사기\", \"내일 3시 치과 일정 추가\", \"오늘 일정\""
+        return "잘 못 알아들었어요. 다시 말씀해 주세요.\n예: \"메모 우유 사기\", \"내일 3시 치과 일정 추가\", \"오늘 일정\", \"오늘 5만 원 저축했어\""
     }
 }
 

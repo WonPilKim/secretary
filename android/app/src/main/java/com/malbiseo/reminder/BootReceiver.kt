@@ -6,6 +6,7 @@ import android.content.Intent
 import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.malbiseo.data.UserData
+import com.malbiseo.ui.goal.GoalLogic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -20,8 +21,14 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 withTimeout(8_000) {
-                    UserData(uid).schedules.upcoming(System.currentTimeMillis())
+                    val data = UserData(uid)
+                    data.schedules.upcoming(System.currentTimeMillis())
                         .forEach { ReminderScheduler.schedule(context, it) }
+                    // 목표 매일 알림도 다시 예약
+                    data.goals.list().forEach { g ->
+                        val logged = data.goals.getLog(g.id, GoalLogic.today())?.let { it.done || it.value != null } ?: false
+                        GoalReminder.schedule(context, g, logged)
+                    }
                 }
             } catch (e: Exception) {
                 Log.w("BootReceiver", "알림 재예약 실패", e)

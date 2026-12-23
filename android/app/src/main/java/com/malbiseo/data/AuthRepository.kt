@@ -234,7 +234,7 @@ class AuthRepository {
     companion object {
         private const val LEGACY_DOMAIN = "malbiseo.app"
         private val ID_RULE = Regex("^[a-z0-9_]{4,20}$")
-        private val USER_COLLECTIONS = listOf("memos", "meetings", "schedules")
+        private val USER_COLLECTIONS = listOf("memos", "meetings", "schedules", "goals", "goalLogs")
         private val EMAIL_RULE = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
     }
 }

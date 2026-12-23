@@ -58,15 +58,49 @@ enum Reminders {
     }
 
     /// 앱을 열거나 새로고침할 때: 안드로이드에서 만든 일정까지 포함해 다가오는 일정 알림을 모두 다시 예약
-    /// (iOS 는 앱당 예약 알림이 64개까지라 가까운 일정 30개만)
+    /// (iOS 는 앱당 예약 알림이 64개까지라 가까운 일정 20개만 — 나머지는 목표 알림 몫)
     static func rescheduleAll(_ items: [Schedule]) async {
         let upcoming = items.filter { !$0.done && $0.startAt > Date() }
             .sorted { $0.startAt < $1.startAt }
-            .prefix(30)
+            .prefix(20)
         let center = UNUserNotificationCenter.current()
-        center.removeAllPendingNotificationRequests()
+        // 목표 알림은 남겨 두고 일정 알림만 지운다
+        let pending = await center.pendingNotificationRequests()
+        center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { !$0.hasPrefix(goalPrefix) })
         guard !upcoming.isEmpty else { return }
         for s in upcoming { await schedule(s) }
+    }
+
+    // MARK: 목표 매일 알림
+
+    private static let goalPrefix = "goal."
+    /// 목표 알림에 쓸 수 있는 예약 개수 (일정 20개 × 2 를 빼고 남는 몫)
+    private static let goalBudget = 24
+
+    /// 목표마다 정한 시각에 "오늘 기록했나요?"를 며칠 치 미리 예약한다.
+    /// 오늘 이미 기록했으면 오늘 것은 빼고, 앱을 열거나 기록할 때마다 새로 맞춘다.
+    static func scheduleGoals(_ goals: [Goal], logs: [GoalLog]) async {
+        let center = UNUserNotificationCenter.current()
+        let pending = await center.pendingNotificationRequests()
+        center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { $0.hasPrefix(goalPrefix) })
+        let active = goals.filter { $0.remindOn }
+        guard !active.isEmpty, await authorized() else { return }
+        let days = max(2, min(7, goalBudget / active.count))
+        let cal = Calendar.current
+        let now = Date()
+        for g in active {
+            let logged = GoalLogic.progress(g, logs).loggedToday
+            for i in 0..<days {
+                if i == 0 && logged { continue }
+                guard let day = cal.date(byAdding: .day, value: i, to: cal.startOfDay(for: now)),
+                      let fire = cal.date(bySettingHour: g.remindMinute / 60, minute: g.remindMinute % 60, second: 0, of: day)
+                else { continue }
+                if g.endEpochDay >= 0 && GoalLogic.epochDay(day) > g.endEpochDay { break }   // 마감일이 지나면 더 알리지 않음
+                if fire <= now { continue }
+                let body = g.isHabit ? "오늘 했나요? 눌러서 체크해 주세요." : "오늘 기록을 남겨 주세요. 비서에게 말로 알려 줘도 돼요."
+                await add(id: "\(goalPrefix)\(g.id).\(GoalLogic.key(day))", title: "목표 · \(g.title)", body: body, at: fire)
+            }
+        }
     }
 
     static func cancel(_ id: String) {

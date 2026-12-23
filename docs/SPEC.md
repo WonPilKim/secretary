@@ -91,7 +91,9 @@ memos = db.collection("users").document("{uid}").collection("memos").stream()
 users/{uid}                     회원 정보
   ├─ memos/{id}                 메모
   ├─ meetings/{id}              회의록
-  └─ schedules/{id}             일정
+  ├─ schedules/{id}             일정
+  ├─ goals/{id}                 목표
+  └─ goalLogs/{goalId_날짜}     목표 하루 기록
 admins/{uid}                    관리자 표시 (문서가 있으면 관리자)
 inquiries/{id}                  홈페이지 문의·오류 신고
 ```
@@ -130,6 +132,30 @@ inquiries/{id}                  홈페이지 문의·오류 신고
 | remindBeforeMin | 숫자 | 몇 분 전 알림 (기본 10) |
 | done | 참/거짓 | 완료 여부 |
 
+### users/{uid}/goals/{id}
+| 필드 | 형식 | 설명 |
+|---|---|---|
+| title | 문자 | 목표 (예: 2년 안에 1억 모으기) |
+| kind | 문자 | `number` 숫자 목표, `habit` 매일 체크 |
+| unit | 문자 | 숫자 목표 단위 (원, kg, km …) |
+| target | 실수 | 숫자 목표: 목표 값 / 매일 체크: 목표 일수 (0이면 없음) |
+| startValue | 실수 | 현재 값 방식의 시작 값 (예: 시작 체중) |
+| cumulative | 참/거짓 | 참: 기록을 더해 감(저축), 거짓: 그날 값으로 바뀜(체중) |
+| endEpochDay | 숫자 | 마감일 (1970-01-01부터 날 수), -1이면 기한 없음 |
+| remindOn | 참/거짓 | 매일 알림 여부 |
+| remindMinute | 숫자 | 매일 알림 시각 (분, 21:00 = 1260) |
+| createdAt | 숫자(ms) | 만든 시각 |
+
+### users/{uid}/goalLogs/{goalId}_{yyyy-MM-dd}
+| 필드 | 형식 | 설명 |
+|---|---|---|
+| goalId | 숫자 | 목표 문서 id |
+| date | 문자 | 기록 날짜 `yyyy-MM-dd` (하루에 문서 하나) |
+| value | 실수 또는 null | 숫자 목표: 저축은 그날 넣은 합계, 체중은 그날 값 |
+| done | 참/거짓 | 매일 체크: 했는지 |
+| note | 문자 | 한 줄 메모 |
+| updatedAt | 숫자(ms) | 기록 시각 |
+
 ### inquiries/{id} (malbiseo.kr/support)
 | 필드 | 설명 |
 |---|---|
@@ -162,13 +188,15 @@ inquiries/{id}                  홈페이지 문의·오류 신고
 - **"말비서" 호출**: 앱이 켜져 있을 때 "말비서"라고 부르면 "네, 이름님" 하고 대답. 되물을 때는 다시 부르지 않고 바로 대답
 - **회의록**: 실시간 받아쓰기와 요약
 - **일정 알림**: 일정마다 N분 전 알림, 전날 아침 8시 알림
+- **목표**: 숫자 목표(저축·체중 등 진행률)와 매일 체크(연속 일수). 목표마다 매일 알림(오늘 기록했으면 생략). 비서에게 "오늘 5만 원 저축했어", "운동했어"처럼 말로 기록
+- **별점 요청**: 저장 5회 이상·첫 사용 3일 뒤, 120일 간격 최대 3회
 - 공유(카카오톡 등), 휴대폰 캘린더에 추가
 
 ### Android
 | 항목 | 값 |
 |---|---|
 | 패키지 | `com.malbiseo` |
-| 버전 | 0.4.1 (버전 코드 8) |
+| 버전 | 0.5.0 (버전 코드 12) |
 | 최소 / 대상 SDK | 26 (Android 8.0) / 36 |
 | UI | Kotlin, Jetpack Compose, Material 3 |
 | 데이터 | Firebase Auth, Firestore SDK (오프라인 저장 자동) |
@@ -183,7 +211,7 @@ inquiries/{id}                  홈페이지 문의·오류 신고
 | 번들 ID | `com.malbiseo.app` |
 | 팀 ID | `87N6H65VPW` |
 | App Store ID | `6848354981` (https://apps.apple.com/kr/app/id6848354981) |
-| 버전 | 1.0 출시, 1.0.1 심사 중, 1.0.2 (빌드 5) 준비 |
+| 버전 | 1.0 출시, 1.0.1 심사 중, 1.1.0 (빌드 9) 준비 (목표 기능) |
 | 지원 | iPhone 전용, 세로 화면 |
 | UI | Swift, SwiftUI (Swift Playgrounds 앱 프로젝트 `ios/Malbiseo.swiftpm`) |
 | 데이터 | Firebase REST 직접 호출. 로그인 정보는 키체인, 마지막 기록은 폰에 보관 |

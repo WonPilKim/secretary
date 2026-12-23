@@ -1,5 +1,6 @@
 package com.malbiseo.ui
 
+import com.malbiseo.reminder.GoalReminder
 import com.malbiseo.reminder.ReminderScheduler
 import com.malbiseo.ui.auth.LocalUserData
 import com.malbiseo.data.UserData
@@ -14,6 +15,7 @@ import com.malbiseo.ui.auth.LocalUser
 import com.malbiseo.ui.auth.AuthScreen
 import com.malbiseo.data.AuthState
 import com.malbiseo.app
+import com.malbiseo.MainActivity
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.StickyNote2
@@ -58,6 +61,9 @@ import com.malbiseo.ui.memo.MemoListScreen
 import com.malbiseo.ui.schedule.ScheduleEditScreen
 import com.malbiseo.ui.schedule.ScheduleScreen
 import com.malbiseo.ui.settings.SettingsScreen
+import com.malbiseo.ui.goal.GoalDetailScreen
+import com.malbiseo.ui.goal.GoalEditScreen
+import com.malbiseo.ui.goal.GoalListScreen
 
 object Routes {
     const val CHAT = "chat"
@@ -65,10 +71,13 @@ object Routes {
     const val MEETINGS = "meetings"
     const val SCHEDULE = "schedule"
     const val SETTINGS = "settings"
+    const val GOALS = "goals"
     const val MEETING_RECORD = "meeting_record"
 
     fun memo(id: Long) = "memo/$id"
     fun meeting(id: Long) = "meeting/$id"
+    fun goal(id: Long) = "goal/$id"
+    fun goalEdit(id: Long) = "goal_edit/$id"
     fun scheduleEdit(id: Long, epochDay: Long = -1L) = "schedule_edit/$id?date=$epochDay"
 }
 
@@ -79,6 +88,7 @@ private val tabs = listOf(
     Tab(Routes.MEMOS, "메모", Icons.Filled.StickyNote2),
     Tab(Routes.MEETINGS, "회의록", Icons.Filled.RecordVoiceOver),
     Tab(Routes.SCHEDULE, "일정", Icons.Filled.Event),
+    Tab(Routes.GOALS, "목표", Icons.Filled.Flag),
     Tab(Routes.SETTINGS, "설정", Icons.Filled.Settings),
 )
 
@@ -111,6 +121,12 @@ fun AppRoot() {
                     data.schedules.upcoming(System.currentTimeMillis())
                         .forEach { ReminderScheduler.schedule(context, it) }
                 }
+                // 목표 매일 알림도 다시 예약
+                runCatching {
+                    val goals = data.goals.list()
+                    val logs = goals.flatMap { data.goals.listLogs(it.id) }
+                    GoalReminder.rescheduleAll(context, goals, logs)
+                }
             }
             CompositionLocalProvider(LocalUser provides s.user, LocalUserData provides data) { AppNav() }
         }
@@ -125,6 +141,16 @@ fun AppNav() {
     val showBottomBar = tabs.any { it.route == current?.route }
 
     RequestNotificationPermissionOnce()
+
+    // 목표 알림을 눌러 열었으면 그 목표 화면으로
+    val openGoal by MainActivity.openGoal.collectAsState()
+    LaunchedEffect(openGoal) {
+        openGoal?.let { id ->
+            MainActivity.openGoal.value = null
+            nav.go(Routes.GOALS)
+            nav.navigate(Routes.goal(id))
+        }
+    }
 
     Scaffold(
         bottomBar = {
@@ -201,6 +227,33 @@ fun AppNav() {
             }
             composable(Routes.SETTINGS) {
                 SettingsScreen()
+            }
+            composable(Routes.GOALS) {
+                GoalListScreen(
+                    onOpen = { nav.navigate(Routes.goal(it)) },
+                    onAdd = { nav.navigate(Routes.goalEdit(0L)) },
+                )
+            }
+            composable(
+                "goal/{id}",
+                arguments = listOf(navArgument("id") { type = NavType.LongType }),
+            ) { entry ->
+                val id = entry.arguments?.getLong("id") ?: 0L
+                GoalDetailScreen(
+                    id = id,
+                    onEdit = { nav.navigate(Routes.goalEdit(id)) },
+                    onBack = { nav.popBackStack() },
+                )
+            }
+            composable(
+                "goal_edit/{id}",
+                arguments = listOf(navArgument("id") { type = NavType.LongType }),
+            ) { entry ->
+                GoalEditScreen(
+                    id = entry.arguments?.getLong("id") ?: 0L,
+                    onDone = { nav.popBackStack() },
+                    onDeleted = { nav.popBackStack(Routes.GOALS, inclusive = false) },
+                )
             }
         }
     }

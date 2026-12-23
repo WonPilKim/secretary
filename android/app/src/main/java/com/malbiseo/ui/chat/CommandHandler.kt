@@ -4,6 +4,10 @@ import android.content.Context
 import com.malbiseo.data.UserData
 import com.malbiseo.data.Memo
 import com.malbiseo.data.Schedule
+import com.malbiseo.data.Goal
+import com.malbiseo.data.GoalLog
+import com.malbiseo.ui.goal.GoalLogic
+import com.malbiseo.ui.goal.GoalRecorder
 import com.malbiseo.reminder.ReminderScheduler
 import com.malbiseo.ui.Routes
 import com.malbiseo.ui.common.endMillis
@@ -133,6 +137,9 @@ class CommandHandler(private val data: UserData, context: Context) {
             return saveMemo(content)
         }
 
+        // ── 목표: "오늘 5만 원 저축했어", "운동했어", "몸무게 72키로", "목표 어때" ──
+        if (!saveIntent) goalCommand(cmd)?.let { return it }
+
         // ── 일정 추가: "내일 오후 3시 치과 일정 추가" (메모 명령 다음, "회의 일정 추가"를 위해 회의보다 먼저) ──
         ScheduleParser.parseAddRequest(cmd)?.let { r -> return startAdd(r) }
 
@@ -221,6 +228,93 @@ class CommandHandler(private val data: UserData, context: Context) {
             "일정에 추가했어요.$remind$eve\n일정 화면에서 휴대폰 캘린더에 넣거나 카카오톡으로 공유할 수 있어요."
         )
     }
+
+    // ───────── 목표 ─────────
+
+    private suspend fun goalCommand(cmd: String): CommandResult? {
+        if (listOf("일정", "스케줄", "메모", "회의", "약속").any { it in cmd }) return null
+        val compact = cmd.replace(" ", "")
+        val mentionsGoal = "목표" in cmd
+        if (mentionsGoal && GOAL_ADD.containsMatchIn(cmd)) {
+            return CommandResult.Navigate(Routes.goalEdit(0L), "목표 만들기 화면을 열게요.")
+        }
+        val goals = runCatching { data.goals.list() }.getOrDefault(emptyList())
+        if (mentionsGoal && (GOAL_ASK.containsMatchIn(cmd) || compact == "목표")) {
+            if (goals.isEmpty()) return CommandResult.Navigate(Routes.GOALS, "아직 목표가 없어요. 목표 화면에서 만들어 보세요.")
+            val sb = StringBuilder("목표 ${goals.size}개 진행 상황이에요.")
+            goals.forEach { g ->
+                val p = GoalLogic.progress(g, data.goals.listLogs(g.id))
+                val today = if (p.loggedToday) " ✓" else " (오늘 기록 전)"
+                sb.append("\n• ${g.title}: ${GoalLogic.summary(g, p)}$today")
+            }
+            return CommandResult.Reply(sb.toString())
+        }
+        if (goals.isEmpty()) return if (mentionsGoal) CommandResult.Navigate(Routes.GOALS, "목표 화면으로 이동할게요.") else null
+
+        val num = GoalLogic.parseNumber(cmd)
+        val notDone = NOT_DONE.containsMatchIn(cmd)
+        val candidates = goals.mapNotNull { g ->
+            val score = goalScore(g, cmd, compact, num)
+            val ok = if (g.isHabit) score >= 2 && (DONE_WORD.containsMatchIn(cmd) || notDone)
+            else num != null && score > 0 && !notDone
+            if (ok) g to score else null
+        }.sortedByDescending { it.second }
+        if (candidates.isEmpty()) return if (mentionsGoal) CommandResult.Navigate(Routes.GOALS, "목표 화면으로 이동할게요.") else null
+        if (candidates.size > 1 && candidates[0].second == candidates[1].second) {
+            return CommandResult.Reply(
+                "어느 목표에 기록할까요? 목표 이름을 넣어서 다시 말씀해 주세요.\n" +
+                    candidates.take(4).joinToString("\n") { "• ${it.first.title}" }
+            )
+        }
+        val g = candidates[0].first
+        if (g.isHabit && notDone) return CommandResult.Reply("괜찮아요! \"${g.title}\" 내일은 꼭 해 봐요 💪")
+
+        val todayKey = GoalLogic.today()
+        val before = data.goals.listLogs(g.id)
+        val existing = before.firstOrNull { it.date == todayKey }
+        val log = if (g.isHabit) {
+            GoalRecorder.setHabit(appContext, data.goals, g, existing, done = true)
+            GoalLog(g.id, todayKey, null, done = true, note = existing?.note.orEmpty())
+        } else {
+            GoalRecorder.recordNumber(appContext, data.goals, g, existing, num ?: 0.0)
+        }
+        val p = GoalLogic.progress(g, before.filter { it.date != todayKey } + log)
+        val tail = GoalLogic.remaining(g, p)?.let { "\n$it" }.orEmpty()
+        return CommandResult.Reply(
+            when {
+                g.isHabit -> "\"${g.title}\" 오늘 완료! 🔥 ${p.streak}일 연속이에요.$tail"
+                g.cumulative -> "\"${g.title}\"에 오늘 +${GoalLogic.amount(num ?: 0.0, g.unit)} 기록했어요.\n" +
+                    "지금까지 ${GoalLogic.summary(g, p)}$tail"
+                else -> "\"${g.title}\" 오늘 ${GoalLogic.amount(log.value ?: 0.0, g.unit)} 기록했어요.$tail"
+            }
+        )
+    }
+
+    /** 말이 이 목표 이야기인지 점수 (0 이면 아님) */
+    private fun goalScore(g: Goal, cmd: String, compact: String, num: Double?): Int {
+        var score = 0
+        goalKeywords(g.title).forEach { if (it in compact) score += 2 }
+        when (g.unit) {
+            "원" -> {
+                if (MONEY_WORD.containsMatchIn(cmd)) score += 2
+                if (num != null && Regex("\\d\\s*(억|만|천|백)?\\s*원").containsMatchIn(cmd)) score += 1
+            }
+            "kg" -> if (WEIGHT_WORD.containsMatchIn(cmd)) score += 2
+            "" -> Unit
+            else -> if (num != null && g.unit in compact) score += 1
+        }
+        return score
+    }
+
+    /** 목표 제목에서 찾을 말: "매일 운동하기" → [운동], "2년 안에 1억 모으기" → [모으] */
+    private fun goalKeywords(title: String): List<String> =
+        title.split(' ').mapNotNull { raw ->
+            var w = raw.trim(',', '.', '!', '?', '"', '\'')
+            if (w.any { it.isDigit() } || w in GOAL_NOISE) return@mapNotNull null
+            w = stripParticle(w, GOAL_NOISE)
+            for (suf in listOf("하기", "기")) if (w.endsWith(suf) && w.length > suf.length + 1) { w = w.dropLast(suf.length); break }
+            if (w.length >= 2 && w !in GOAL_NOISE) w else null
+        }
 
     // ───────── 메모 ─────────
 
@@ -477,7 +571,15 @@ class CommandHandler(private val data: UserData, context: Context) {
         )
         private val PARTICLES = listOf("에서", "중에", "에는", "이랑", "랑", "을", "를", "은", "는", "이", "가", "에", "의", "도", "만", "들")
 
-        const val HELP = "잘 못 알아들었어요. 다시 말씀해 주세요.\n예: \"메모 우유 사기\", \"내일 3시 치과 일정 추가\", \"오늘 일정\""
+        private val GOAL_ADD = Regex("(추가|만들|새로|세우|설정)")
+        private val GOAL_ASK = Regex("(어때|어떻게|알려|보여|얼마|진행|현황|상황|확인|몇)")
+        private val DONE_WORD = Regex("(했어|했다|했음|했습니다|했어요|완료|성공|지켰|끝냈|끝났|달성|체크|했지|함$|다녀왔|갔다\\s*왔)")
+        private val NOT_DONE = Regex("(안\\s*했|못\\s*했|실패|안\\s*지켰|못\\s*지켰)")
+        private val MONEY_WORD = Regex("(저축|저금|모았|모음|모아|입금|넣었|적금|벌었|아꼈)")
+        private val WEIGHT_WORD = Regex("(kg|키로|킬로|체중|몸무게)", RegexOption.IGNORE_CASE)
+        private val GOAL_NOISE = setOf("목표", "매일", "하루", "안에", "동안", "까지", "이내", "꾸준히", "나는", "난", "올해", "내년", "되기", "만들기")
+
+        const val HELP = "잘 못 알아들었어요. 다시 말씀해 주세요.\n예: \"메모 우유 사기\", \"내일 3시 치과 일정 추가\", \"오늘 일정\", \"오늘 5만 원 저축했어\""
 
         /** 말 끝의 마침말 "저장" ("저장해", "저장해 줘" 포함) */
         val SAVE_WORD = Regex("\\s*저장(\\s*해(\\s*줘)?|하기|해요)?\\s*[.!?。]*\\s*$")

@@ -39,3 +39,49 @@ data class Schedule(
     val remindBeforeMin: Int = 10,
     val done: Boolean = false,
 )
+
+/**
+ * 목표. kind 가 [Goal.NUMBER] 면 숫자 목표 (1억 모으기, 체중 65kg), [Goal.HABIT] 면 매일 체크 (운동하기).
+ * 기록은 [GoalLog] 로 날짜마다 하나씩 저장한다.
+ */
+data class Goal(
+    val id: Long = 0,
+    val title: String,
+    val kind: String = NUMBER,
+    /** 숫자 목표의 단위 ("원", "kg", "km" …) */
+    val unit: String = "",
+    /** 숫자 목표: 목표 값. 매일 체크: 목표 일수 (0 이면 정하지 않음) */
+    val target: Double = 0.0,
+    /** 현재 값 방식(체중 등)의 시작 값 */
+    val startValue: Double = 0.0,
+    /** true: 기록을 더해 간다 (저축). false: 그날 값으로 바뀐다 (체중) */
+    val cumulative: Boolean = true,
+    /** 마감일 epochDay. -1 이면 기한 없음 */
+    val endEpochDay: Long = -1,
+    val remindOn: Boolean = true,
+    /** 매일 알림 시각 (분 단위, 21:00 = 1260) */
+    val remindMinute: Int = 21 * 60,
+    val createdAt: Long = System.currentTimeMillis(),
+) {
+    val isHabit get() = kind == HABIT
+
+    companion object {
+        const val NUMBER = "number"
+        const val HABIT = "habit"
+    }
+}
+
+/** 목표의 하루 기록. 문서 id 는 "{goalId}_{yyyy-MM-dd}" */
+data class GoalLog(
+    val goalId: Long,
+    /** yyyy-MM-dd */
+    val date: String,
+    /** 숫자 목표의 값 (저축: 그날 넣은 금액, 체중: 그날 값) */
+    val value: Double? = null,
+    /** 매일 체크: 했는지 */
+    val done: Boolean = false,
+    val note: String = "",
+    val updatedAt: Long = System.currentTimeMillis(),
+) {
+    val docId get() = "${goalId}_$date"
+}

@@ -157,3 +157,75 @@ class ScheduleRepository(private val col: CollectionReference) {
     fun update(schedule: Schedule) { col.document(schedule.id.toString()).set(schedule.toMap()).logFailure("일정 수정") }
     fun delete(schedule: Schedule) { col.document(schedule.id.toString()).delete().logFailure("일정 삭제") }
 }
+
+// ───────── 목표 ─────────
+class GoalRepository(private val col: CollectionReference, private val logCol: CollectionReference) {
+    private fun from(d: DocumentSnapshot): Goal? {
+        val id = d.longId() ?: return null
+        return Goal(
+            id = id,
+            title = d.getString("title").orEmpty(),
+            kind = d.getString("kind") ?: Goal.NUMBER,
+            unit = d.getString("unit").orEmpty(),
+            target = d.getDouble("target") ?: 0.0,
+            startValue = d.getDouble("startValue") ?: 0.0,
+            cumulative = d.getBoolean("cumulative") ?: true,
+            endEpochDay = d.getLong("endEpochDay") ?: -1L,
+            remindOn = d.getBoolean("remindOn") ?: true,
+            remindMinute = (d.getLong("remindMinute") ?: (21L * 60)).toInt(),
+            createdAt = d.getLong("createdAt") ?: 0L,
+        )
+    }
+    private fun Goal.toMap() = mapOf(
+        "title" to title, "kind" to kind, "unit" to unit, "target" to target, "startValue" to startValue,
+        "cumulative" to cumulative, "endEpochDay" to endEpochDay, "remindOn" to remindOn,
+        "remindMinute" to remindMinute, "createdAt" to createdAt,
+    )
+    private fun logFrom(d: DocumentSnapshot): GoalLog? {
+        val goalId = d.getLong("goalId") ?: return null
+        return GoalLog(
+            goalId = goalId,
+            date = d.getString("date") ?: return null,
+            value = d.getDouble("value"),
+            done = d.getBoolean("done") ?: false,
+            note = d.getString("note").orEmpty(),
+            updatedAt = d.getLong("updatedAt") ?: 0L,
+        )
+    }
+    private fun GoalLog.toMap() = mapOf(
+        "goalId" to goalId, "date" to date, "value" to value, "done" to done, "note" to note, "updatedAt" to updatedAt,
+    )
+
+    fun all(): Flow<List<Goal>> = col.orderBy("createdAt").listFlow(::from)
+    fun observe(id: Long): Flow<Goal?> = col.document(id.toString()).docFlow(::from)
+    suspend fun list(): List<Goal> = col.orderBy("createdAt").get().await().documents.mapNotNull(::from)
+    suspend fun get(id: Long): Goal? = from(col.document(id.toString()).get().await())
+
+    fun insert(goal: Goal): Long {
+        val id = if (goal.id == 0L) newId() else goal.id
+        col.document(id.toString()).set(goal.copy(id = id).toMap()).logFailure("목표 저장")
+        return id
+    }
+    fun update(goal: Goal) { col.document(goal.id.toString()).set(goal.toMap()).logFailure("목표 수정") }
+
+    /** 목표와 그 기록을 모두 지운다 */
+    suspend fun delete(goal: Goal) {
+        col.document(goal.id.toString()).delete().logFailure("목표 삭제")
+        runCatching {
+            logCol.whereEqualTo("goalId", goal.id).get().await().documents.forEach { it.reference.delete() }
+        }.onFailure { Log.w(TAG, "목표 기록 삭제 실패", it) }
+    }
+
+    /** 모든 목표의 기록 (목표 목록 화면에서 진행률 계산용) */
+    fun allLogs(): Flow<List<GoalLog>> = logCol.listFlow(::logFrom)
+    suspend fun listLogs(goalId: Long): List<GoalLog> =
+        logCol.whereEqualTo("goalId", goalId).get().await().documents.mapNotNull(::logFrom)
+    suspend fun getLog(goalId: Long, date: String): GoalLog? =
+        logCol.document("${goalId}_$date").get().await().let { if (it.exists()) logFrom(it) else null }
+
+    fun setLog(log: GoalLog) {
+        logCol.document(log.docId).set(log.toMap()).logFailure("목표 기록")
+        ReviewPrompt.recordSuccess()
+    }
+    fun deleteLog(log: GoalLog) { logCol.document(log.docId).delete().logFailure("목표 기록 삭제") }
+}
