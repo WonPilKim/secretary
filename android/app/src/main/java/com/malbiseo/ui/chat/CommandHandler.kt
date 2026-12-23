@@ -279,7 +279,8 @@ class CommandHandler(private val data: UserData, context: Context) {
             GoalRecorder.recordNumber(appContext, data.goals, g, existing, num ?: 0.0)
         }
         val p = GoalLogic.progress(g, before.filter { it.date != todayKey } + log)
-        val tail = GoalLogic.remaining(g, p)?.let { "\n$it" }.orEmpty()
+        val tail = GoalLogic.remaining(g, p)?.let { "\n$it" }.orEmpty() +
+            GoalLogic.pace(g, p)?.let { "\n💡 $it" }.orEmpty()
         return CommandResult.Reply(
             when {
                 g.isHabit -> "\"${g.title}\" 오늘 완료! 🔥 ${p.streak}일 연속이에요.$tail"

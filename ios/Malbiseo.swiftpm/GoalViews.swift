@@ -6,6 +6,8 @@ struct GoalTabView: View {
     @State private var opened: Goal?
     @State private var recordFor: Goal?
     @State private var recordText = ""
+    @State private var editing: Goal?
+    @State private var goalToDelete: Goal?
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
@@ -23,6 +25,8 @@ struct GoalTabView: View {
                         ForEach(model.goals) { g in
                             GoalCard(goal: g, logs: model.goalLogs,
                                      onOpen: { opened = g },
+                                     onEdit: { editing = g },
+                                     onDelete: { goalToDelete = g },
                                      onQuick: {
                                          if g.isHabit {
                                              let done = GoalLogic.progress(g, model.goalLogs).loggedToday
@@ -57,9 +61,24 @@ struct GoalTabView: View {
         }
         .sheet(isPresented: $model.openNewGoal) { GoalEditView(goal: nil) }
         .sheet(item: $opened) { g in GoalDetailView(goalId: g.id) }
+        .sheet(item: $editing) { g in GoalEditView(goal: g) }
+        .alert("목표 삭제", isPresented: Binding(get: { goalToDelete != nil }, set: { if !$0 { goalToDelete = nil } })) {
+            Button("삭제", role: .destructive) {
+                if let g = goalToDelete { Task { await model.deleteGoal(g) } }
+                goalToDelete = nil
+            }
+            Button("취소", role: .cancel) { goalToDelete = nil }
+        } message: {
+            if let g = goalToDelete { Text("\"\(g.title)\" 목표와 지금까지의 기록을 모두 지울까요?") }
+        }
+        .onChange(of: recordText) { new in
+            guard recordFor?.unit == "원" else { return }
+            let f = GoalLogic.formatInput(new)
+            if f != new { recordText = f }
+        }
         .alert(recordFor?.title ?? "기록", isPresented: Binding(get: { recordFor != nil }, set: { if !$0 { recordFor = nil } })) {
-            TextField(recordFor?.unit == "원" ? "예: 5만, 50000" : "예: 72.5", text: $recordText)
-                .keyboardType(recordFor?.unit == "원" ? .default : .decimalPad)
+            TextField(recordFor?.unit == "원" ? "예: 50,000" : "예: 72.5", text: $recordText)
+                .keyboardType(recordFor?.unit == "원" ? .numberPad : .decimalPad)
             Button("기록") {
                 if let g = recordFor, let v = GoalLogic.parseNumber(recordText) {
                     Task { await model.recordNumber(g, input: v) }
@@ -80,27 +99,67 @@ enum GoalNumberText {
     }
 }
 
+/// 숫자 입력칸: 원이면 천 단위 쉼표를 자동으로 넣고, 단위는 칸 오른쪽 끝에 붙인다
+struct AmountInput: View {
+    let placeholder: String
+    @Binding var text: String
+    let unit: String
+    var trailing = true
+
+    var body: some View {
+        HStack(spacing: 6) {
+            TextField(placeholder, text: $text)
+                .keyboardType(unit == "원" ? .numberPad : .decimalPad)
+                .multilineTextAlignment(trailing ? .trailing : .leading)
+                .onChange(of: text) { new in
+                    guard unit == "원" else { return }
+                    let f = GoalLogic.formatInput(new)
+                    if f != new { text = f }
+                }
+            if !unit.isEmpty { Text(unit).foregroundColor(.subText) }
+        }
+    }
+}
+
 struct GoalCard: View {
     let goal: Goal
     let logs: [GoalLog]
     let onOpen: () -> Void
+    let onEdit: () -> Void
+    let onDelete: () -> Void
     let onQuick: () -> Void
 
     var body: some View {
         let p = GoalLogic.progress(goal, logs)
         VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top) {
+                Button(action: onOpen) {
+                    Text(goal.title).font(.headline).foregroundColor(.primary)
+                        .multilineTextAlignment(.leading).lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if let d = GoalLogic.dDay(goal) { Pill(text: d) }
+                Menu {
+                    Button { onEdit() } label: { Label("수정", systemImage: "pencil") }
+                    Button(role: .destructive) { onDelete() } label: { Label("삭제", systemImage: "trash") }
+                } label: {
+                    Image(systemName: "ellipsis").foregroundColor(.subText)
+                        .frame(width: 32, height: 24).contentShape(Rectangle())
+                }
+                .accessibilityLabel("목표 메뉴")
+            }
             Button(action: onOpen) {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .top) {
-                        Text(goal.title).font(.headline).foregroundColor(.primary)
-                            .multilineTextAlignment(.leading).lineLimit(2)
-                        Spacer()
-                        if let d = GoalLogic.dDay(goal) { Pill(text: d) }
-                    }
                     if !goal.isHabit || goal.target > 0 { GoalProgressBar(ratio: p.ratio) }
                     if goal.isHabit { GoalDaysRow(goal: goal, logs: logs, days: 7) }
                     Text(GoalLogic.summary(goal, p)).font(.subheadline).foregroundColor(.subText)
+                    if let pace = GoalLogic.pace(goal, p) {
+                        Text("💡 \(pace)").font(.footnote.weight(.semibold)).foregroundColor(.brand)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -187,6 +246,7 @@ struct GoalDetailView: View {
     @State private var amountText = ""
     @State private var note = ""
     @State private var toDelete: GoalLog?
+    @State private var askDeleteGoal = false
 
     private var goal: Goal? { model.goals.first { $0.id == goalId } }
 
@@ -200,9 +260,25 @@ struct GoalDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button { askDeleteGoal = true } label: { Image(systemName: "trash") }
+                        .accessibilityLabel("목표 삭제")
+                        .disabled(goal == nil)
                     Button("수정") { showEdit = true }.disabled(goal == nil)
                 }
+            }
+            .alert("목표 삭제", isPresented: $askDeleteGoal) {
+                Button("삭제", role: .destructive) {
+                    if let g = goal {
+                        Task {
+                            await model.deleteGoal(g)
+                            dismiss()
+                        }
+                    }
+                }
+                Button("취소", role: .cancel) {}
+            } message: {
+                Text("이 목표와 지금까지의 기록을 모두 지울까요?")
             }
             .sheet(isPresented: $showEdit) {
                 if let g = goal { GoalEditView(goal: g, onDeleted: { dismiss() }) }
@@ -238,6 +314,9 @@ struct GoalDetailView: View {
                     if !g.isHabit || g.target > 0 { GoalProgressBar(ratio: p.ratio) }
                     Text(GoalLogic.summary(g, p)).font(.subheadline)
                     if let r = GoalLogic.remaining(g, p) { Text(r).font(.subheadline).foregroundColor(.brand) }
+                    if let pace = GoalLogic.pace(g, p) {
+                        Text("💡 \(pace)").font(.subheadline.weight(.bold)).foregroundColor(.brand)
+                    }
                     Text(periodText(g)).font(.footnote).foregroundColor(.subText)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -270,11 +349,11 @@ struct GoalDetailView: View {
                             Text((g.cumulative ? "오늘 지금까지 +" : "오늘 기록: ") + GoalLogic.amount(v, g.unit))
                                 .font(.subheadline).foregroundColor(.brand)
                         }
-                        TextField(GoalNumberText.label(g), text: $amountText)
-                            .keyboardType(g.unit == "원" ? .default : .decimalPad)
+                        AmountInput(placeholder: g.cumulative ? "오늘 더할 값" : "오늘 값", text: $amountText,
+                                    unit: g.unit, trailing: false)
                             .textFieldStyle(.roundedBorder)
                         if let v = GoalLogic.parseNumber(amountText) {
-                            Text("= \(GoalLogic.amount(v, g.unit))").font(.caption).foregroundColor(.subText)
+                            Text("= \(GoalLogic.preview(v, g.unit))").font(.caption).foregroundColor(.subText)
                         }
                         TextField("한 줄 메모 (선택)", text: $note).textFieldStyle(.roundedBorder)
                         Button {
@@ -384,6 +463,7 @@ struct GoalEditView: View {
     @State private var habit = false
     @State private var cumulative = true
     @State private var unit = "원"
+    @State private var customUnit = false
     @State private var targetText = ""
     @State private var startText = ""
     @State private var hasEnd = false
@@ -427,32 +507,43 @@ struct GoalEditView: View {
                         Text(cumulative ? "매일 넣은 만큼 더해서 목표까지 얼마나 왔는지 보여 줘요."
                                         : "매일 그날 값을 적으면, 시작 값에서 목표 값까지 얼마나 왔는지 보여 줘요.")
                             .font(.footnote).foregroundColor(.subText)
-                        HStack {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text("단위")
-                            TextField("원", text: $unit).multilineTextAlignment(.trailing)
-                        }
-                        HStack(spacing: 6) {
-                            ForEach(["원", "kg", "km", "쪽", "회"], id: \.self) { u in
-                                Button(u) { unit = u }
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(Self.unitPresets, id: \.self) { u in
+                                        Button(u) { pickUnit(u) }
+                                            .buttonStyle(.bordered)
+                                            .tint(!customUnit && unit == u ? Color.brand : Color.gray)
+                                    }
+                                    Button("직접 입력") {
+                                        customUnit = true
+                                        unit = ""
+                                        targetText = targetText.replacingOccurrences(of: ",", with: "")
+                                    }
                                     .buttonStyle(.bordered)
-                                    .tint(unit == u ? Color.brand : Color.gray)
+                                    .tint(customUnit ? Color.brand : Color.gray)
+                                }
+                            }
+                        }
+                        if customUnit {
+                            HStack {
+                                Text("단위 직접 입력")
+                                TextField("예: 보, 권, 시간", text: $unit).multilineTextAlignment(.trailing)
                             }
                         }
                         if !cumulative {
                             HStack {
                                 Text("지금 값 (시작)")
-                                TextField("예: 75", text: $startText)
-                                    .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                                AmountInput(placeholder: "예: 75", text: $startText, unit: unit)
                             }
                         }
                         HStack {
                             Text("목표 값")
-                            TextField(unit == "원" ? "예: 1억, 5000만" : "예: 65", text: $targetText)
-                                .keyboardType(unit == "원" ? .default : .decimalPad)
-                                .multilineTextAlignment(.trailing)
+                            AmountInput(placeholder: unit == "원" ? "예: 100,000,000" : "예: 65", text: $targetText, unit: unit)
                         }
                         if let v = GoalLogic.parseNumber(targetText) {
-                            Text("= \(GoalLogic.amount(v, unit))").font(.footnote).foregroundColor(.subText)
+                            Text("= \(GoalLogic.preview(v, unit))").font(.footnote).foregroundColor(.subText)
                         }
                     } else {
                         HStack {
@@ -475,6 +566,13 @@ struct GoalEditView: View {
                         }
                     }
                 } header: { Text("기한") }
+
+                // 기한과 목표 값이 있으면 하루에 얼마씩 해야 하는지 미리 보여 준다 (새 목표 기준)
+                if goal == nil, let pace = draftPace {
+                    Section {
+                        Text("💡 \(pace)").font(.subheadline.weight(.bold)).foregroundColor(.brand)
+                    }
+                }
 
                 Section {
                     Toggle("매일 알림", isOn: $remindOn)
@@ -526,13 +624,31 @@ struct GoalEditView: View {
             .tint(.brand)
     }
 
+    static let unitPresets = ["원", "kg", "km", "쪽", "회"]
+
+    private func pickUnit(_ u: String) {
+        unit = u
+        customUnit = false
+        targetText = u == "원" ? GoalLogic.formatInput(targetText) : targetText.replacingOccurrences(of: ",", with: "")
+    }
+
+    private var draftPace: String? {
+        let t = GoalLogic.parseNumber(targetText) ?? 0
+        guard !habit, t > 0, hasEnd else { return nil }
+        let start = GoalLogic.parseNumber(startText) ?? 0
+        let draft = Goal(id: "draft", title: title, unit: unit, target: t, startValue: start, cumulative: cumulative,
+                         endEpochDay: GoalLogic.epochDay(endDate))
+        return GoalLogic.pace(draft, GoalLogic.Progress(ratio: 0, current: cumulative ? 0 : start, streak: 0, loggedToday: false))
+    }
+
     private func load() {
         guard let g = goal else { return }
         title = g.title
         habit = g.isHabit
         cumulative = g.cumulative
         unit = g.unit
-        targetText = g.target > 0 ? GoalLogic.plain(g.target) : ""
+        customUnit = !g.unit.isEmpty && !Self.unitPresets.contains(g.unit)
+        targetText = g.target > 0 ? GoalLogic.formatInput(GoalLogic.plain(g.target)) : ""
         startText = g.cumulative ? "" : GoalLogic.plain(g.startValue)
         hasEnd = g.endEpochDay >= 0
         if hasEnd { endDate = GoalLogic.date(fromEpochDay: g.endEpochDay) }
@@ -546,7 +662,8 @@ struct GoalEditView: View {
         if !guess.habit {
             if let u = guess.unit { unit = u }
             cumulative = guess.cumulative
-            if let t = guess.target { targetText = GoalLogic.plain(t) }
+            if let u = guess.unit { customUnit = !Self.unitPresets.contains(u) }
+            if let t = guess.target { targetText = GoalLogic.formatInput(GoalLogic.plain(t)) }
         }
         if let e = guess.endDate {
             hasEnd = true

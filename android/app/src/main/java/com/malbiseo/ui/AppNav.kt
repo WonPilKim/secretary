@@ -85,10 +85,10 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 
 private val tabs = listOf(
     Tab(Routes.CHAT, "비서", Icons.AutoMirrored.Filled.Chat),
-    Tab(Routes.MEMOS, "메모", Icons.Filled.StickyNote2),
-    Tab(Routes.MEETINGS, "회의록", Icons.Filled.RecordVoiceOver),
     Tab(Routes.SCHEDULE, "일정", Icons.Filled.Event),
     Tab(Routes.GOALS, "목표", Icons.Filled.Flag),
+    Tab(Routes.MEMOS, "메모", Icons.Filled.StickyNote2),
+    Tab(Routes.MEETINGS, "회의록", Icons.Filled.RecordVoiceOver),
     Tab(Routes.SETTINGS, "설정", Icons.Filled.Settings),
 )
 
@@ -232,6 +232,7 @@ fun AppNav() {
                 GoalListScreen(
                     onOpen = { nav.navigate(Routes.goal(it)) },
                     onAdd = { nav.navigate(Routes.goalEdit(0L)) },
+                    onEdit = { nav.navigate(Routes.goalEdit(it)) },
                 )
             }
             composable(

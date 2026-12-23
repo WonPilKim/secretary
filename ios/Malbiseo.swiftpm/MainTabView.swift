@@ -1,9 +1,9 @@
 import SwiftUI
 import StoreKit
 
-/// 안드로이드 앱과 같은 아래 탭 6개: 비서 · 메모 · 회의록 · 일정 · 목표 · 설정
+/// 안드로이드 앱과 같은 아래 탭 6개: 비서 · 일정 · 목표 · 메모 · 회의록 · 설정
 enum AppTab: Hashable, CaseIterable {
-    case assistant, memos, meetings, schedule, goals, settings
+    case assistant, schedule, goals, memos, meetings, settings
 
     var title: String {
         switch self {

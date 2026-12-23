@@ -196,7 +196,7 @@ inquiries/{id}                  홈페이지 문의·오류 신고
 | 항목 | 값 |
 |---|---|
 | 패키지 | `com.malbiseo` |
-| 버전 | 0.5.0 (버전 코드 12) |
+| 버전 | 0.5.1 (버전 코드 13) |
 | 최소 / 대상 SDK | 26 (Android 8.0) / 36 |
 | UI | Kotlin, Jetpack Compose, Material 3 |
 | 데이터 | Firebase Auth, Firestore SDK (오프라인 저장 자동) |
@@ -211,7 +211,7 @@ inquiries/{id}                  홈페이지 문의·오류 신고
 | 번들 ID | `com.malbiseo.app` |
 | 팀 ID | `87N6H65VPW` |
 | App Store ID | `6848354981` (https://apps.apple.com/kr/app/id6848354981) |
-| 버전 | 1.0 출시, 1.0.1 심사 중, 1.1.0 (빌드 9) 준비 (목표 기능) |
+| 버전 | 1.0 출시, 1.0.1 심사 중, 1.1.0 (빌드 10) 준비 (목표 기능) |
 | 지원 | iPhone 전용, 세로 화면 |
 | UI | Swift, SwiftUI (Swift Playgrounds 앱 프로젝트 `ios/Malbiseo.swiftpm`) |
 | 데이터 | Firebase REST 직접 호출. 로그인 정보는 키체인, 마지막 기록은 폰에 보관 |

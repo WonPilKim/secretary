@@ -108,6 +108,70 @@ object GoalLogic {
         return text + u
     }
 
+    /** 금액을 한글 단위로: 32,500,000 → "3천2백5십만 원", 100,000,000 → "1억 원" */
+    fun koreanMoney(v: Double): String {
+        val n = abs(v.roundToLong())
+        val eok = n / 100_000_000
+        val man = (n % 100_000_000) / 10_000
+        val rest = n % 10_000
+        val parts = mutableListOf<String>()
+        if (eok > 0) parts += (if (eok < 10_000) group4(eok) else "%,d".format(eok)) + "억"
+        if (man > 0) parts += group4(man) + "만"
+        if (rest > 0) parts += group4(rest)
+        if (parts.isEmpty()) parts += "0"
+        return (if (v < 0) "-" else "") + parts.joinToString(" ") + " 원"
+    }
+
+    /** 0~9999 → "3천2백5십", "5백", "1천" */
+    private fun group4(x: Long): String = buildString {
+        val th = x / 1000
+        val h = (x / 100) % 10
+        val t = (x / 10) % 10
+        val o = x % 10
+        if (th > 0) append("${th}천")
+        if (h > 0) append("${h}백")
+        if (t > 0) append("${t}십")
+        if (o > 0) append(o)
+    }
+
+    /** 입력칸 숫자에 천 단위 쉼표 ("32500000" → "32,500,000"). 숫자만 있을 때만 바꾼다 */
+    fun formatInput(raw: String): String {
+        val digits = raw.replace(",", "")
+        if (digits.isEmpty() || !digits.all { it.isDigit() } || digits.length > 15) return raw
+        return "%,d".format(digits.toLong())
+    }
+
+    /** 입력값 미리보기: 원이면 한글 금액, 아니면 단위 붙인 숫자 */
+    fun preview(v: Double, unit: String): String = if (unit == "원") koreanMoney(v) else amount(v, unit)
+
+    /**
+     * 기한까지 얼마씩 해야 하는지.
+     * 쌓아가기: "남은 731일 동안 하루 13만 6,800 원씩 모으면 돼요 (한 달 약 411만 원)"
+     * 현재 값(체중): "남은 180일 동안 일주일에 0.3kg씩 줄이면 돼요"
+     */
+    fun pace(goal: Goal, p: Progress): String? {
+        if (goal.isHabit || goal.endEpochDay < 0 || p.ratio >= 1.0) return null
+        val days = goal.endEpochDay - LocalDate.now().toEpochDay()
+        if (days <= 0) return null
+        if (goal.cumulative) {
+            val left = goal.target - p.current
+            if (left <= 0) return null
+            var perDay = left / days
+            perDay = if (goal.unit == "원") Math.ceil(perDay / 100) * 100 else Math.ceil(perDay * 10) / 10
+            val verb = if (goal.unit == "원") "모으면" else "채우면"
+            val month = if (goal.unit == "원" && days >= 60) {
+                " (한 달 약 ${amount(Math.round(perDay * 30 / 10_000.0) * 10_000.0, "원")})"
+            } else ""
+            return "남은 ${days}일 동안 하루 ${amount(perDay, goal.unit)}씩 $verb 돼요$month"
+        }
+        val left = goal.target - p.current
+        if (left == 0.0) return null
+        val perWeek = Math.ceil(abs(left) / (days / 7.0) * 10) / 10
+        val verb = if (left < 0) "줄이면" else "늘리면"
+        return if (days >= 14) "남은 ${days}일 동안 일주일에 ${amount(perWeek, goal.unit)}씩 $verb 돼요"
+        else "남은 ${days}일 동안 ${amount(abs(left), goal.unit)} $verb 돼요"
+    }
+
     /**
      * 말이나 글에서 숫자 하나를 읽는다: "5만원" → 50000, "1억 2천만" → 120000000, "72.5kg" → 72.5, "50,000" → 50000.
      * 숫자가 없으면 null

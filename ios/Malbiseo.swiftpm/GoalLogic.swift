@@ -144,6 +144,73 @@ enum GoalLogic {
         return group(v) + u
     }
 
+    /// 금액을 한글 단위로: 32,500,000 → "3천2백5십만 원", 100,000,000 → "1억 원"
+    static func koreanMoney(_ v: Double) -> String {
+        let n = abs(Int64(v.rounded()))
+        let eok = n / 100_000_000
+        let man = (n % 100_000_000) / 10_000
+        let rest = n % 10_000
+        var parts: [String] = []
+        if eok > 0 { parts.append((eok < 10_000 ? group4(eok) : group(Double(eok))) + "억") }
+        if man > 0 { parts.append(group4(man) + "만") }
+        if rest > 0 { parts.append(group4(rest)) }
+        if parts.isEmpty { parts.append("0") }
+        return (v < 0 ? "-" : "") + parts.joined(separator: " ") + " 원"
+    }
+
+    /// 0~9999 → "3천2백5십", "5백", "1천"
+    private static func group4(_ x: Int64) -> String {
+        var t = ""
+        if x / 1000 > 0 { t += "\(x / 1000)천" }
+        if (x / 100) % 10 > 0 { t += "\((x / 100) % 10)백" }
+        if (x / 10) % 10 > 0 { t += "\((x / 10) % 10)십" }
+        if x % 10 > 0 { t += "\(x % 10)" }
+        return t
+    }
+
+    /// 입력칸 숫자에 천 단위 쉼표 ("32500000" → "32,500,000"). 숫자만 있을 때만 바꾼다
+    static func formatInput(_ raw: String) -> String {
+        let digits = raw.replacingOccurrences(of: ",", with: "")
+        guard !digits.isEmpty, digits.count <= 15, digits.allSatisfy({ $0.isASCII && $0.isNumber }),
+              let n = Int64(digits) else { return raw }
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.locale = Locale(identifier: "en_US")
+        return f.string(from: NSNumber(value: n)) ?? raw
+    }
+
+    /// 입력값 미리보기: 원이면 한글 금액, 아니면 단위 붙인 숫자
+    static func preview(_ v: Double, _ unit: String) -> String { unit == "원" ? koreanMoney(v) : amount(v, unit) }
+
+    /// 기한까지 얼마씩 해야 하는지.
+    /// 쌓아가기: "남은 731일 동안 하루 13만 6,800 원씩 모으면 돼요 (한 달 약 411만 원)"
+    /// 현재 값(체중): "남은 180일 동안 일주일에 0.3kg씩 줄이면 돼요"
+    static func pace(_ g: Goal, _ p: Progress) -> String? {
+        guard !g.isHabit, g.endEpochDay >= 0, p.ratio < 1 else { return nil }
+        let days = g.endEpochDay - epochDay(Date())
+        guard days > 0 else { return nil }
+        let d = Double(days)
+        if g.cumulative {
+            let left = g.target - p.current
+            guard left > 0 else { return nil }
+            let perDay = g.unit == "원" ? (left / d / 100).rounded(.up) * 100 : (left / d * 10).rounded(.up) / 10
+            let verb = g.unit == "원" ? "모으면" : "채우면"
+            var month = ""
+            if g.unit == "원" && days >= 60 {
+                month = " (한 달 약 \(amount((perDay * 30 / 10_000).rounded() * 10_000, "원")))"
+            }
+            return "남은 \(days)일 동안 하루 \(amount(perDay, g.unit))씩 \(verb) 돼요\(month)"
+        }
+        let left = g.target - p.current
+        guard left != 0 else { return nil }
+        let verb = left < 0 ? "줄이면" : "늘리면"
+        if days >= 14 {
+            let perWeek = (abs(left) / (d / 7) * 10).rounded(.up) / 10
+            return "남은 \(days)일 동안 일주일에 \(amount(perWeek, g.unit))씩 \(verb) 돼요"
+        }
+        return "남은 \(days)일 동안 \(amount(abs(left), g.unit)) \(verb) 돼요"
+    }
+
     private static let numberRun = try! NSRegularExpression(pattern: "(?:\\d[\\d,]*(?:\\.\\d+)?\\s*(?:천만|백만|십만|억|만|천|백)?\\s*)+")
     private static let token = try! NSRegularExpression(pattern: "(\\d[\\d,]*(?:\\.\\d+)?)\\s*(천만|백만|십만|억|만|천|백)?")
 

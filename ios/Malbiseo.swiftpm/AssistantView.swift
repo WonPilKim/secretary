@@ -583,7 +583,7 @@ struct AssistantView: View {
             guard await model.recordNumber(g, input: num ?? 0) != nil else { return "기록하지 못했어요. 잠시 후 다시 시도해 주세요." }
         }
         let p = GoalLogic.progress(g, model.goalLogs)
-        let tail = GoalLogic.remaining(g, p).map { "\n\($0)" } ?? ""
+        let tail = (GoalLogic.remaining(g, p).map { "\n\($0)" } ?? "") + (GoalLogic.pace(g, p).map { "\n💡 \($0)" } ?? "")
         if g.isHabit { return "\"\(g.title)\" 오늘 완료! 🔥 \(p.streak)일 연속이에요.\(tail)" }
         if g.cumulative {
             return "\"\(g.title)\"에 오늘 +\(GoalLogic.amount(num ?? 0, g.unit)) 기록했어요.\n지금까지 \(GoalLogic.summary(g, p))\(tail)"
