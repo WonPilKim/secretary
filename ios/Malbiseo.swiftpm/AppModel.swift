@@ -15,6 +15,8 @@ final class AppModel: ObservableObject {
     @Published var openNewSchedule = false
     @Published var loading = false
     @Published var errorMessage: String?
+    /// true 가 되면 메인 화면이 App Store 별점 창을 띄운다 (ReviewPrompt 조건 충족 시)
+    @Published var askReview = false
 
     private let storeKey = "malbiseo.session"
     /// 저장된 기록을 불러오는 중에는 다시 저장하지 않는다
@@ -128,6 +130,7 @@ final class AppModel: ObservableObject {
             let s = try await validSession()
             let memo = try await FirebaseREST.addMemo(s, text: t)
             memos.insert(memo, at: 0)
+            noteSuccess()
             return true
         } catch {
             handle(error)
@@ -154,6 +157,7 @@ final class AppModel: ObservableObject {
             let m = try await FirebaseREST.addMeeting(s, title: t.isEmpty ? "제목 없는 회의" : t,
                                                       transcript: transcript, durationSec: durationSec)
             meetings.insert(m, at: 0)
+            noteSuccess()
             return m
         } catch {
             handle(error)
@@ -212,6 +216,7 @@ final class AppModel: ObservableObject {
             schedules.append(item)
             schedules.sort { $0.startAt < $1.startAt }
             await Reminders.schedule(item)
+            noteSuccess()
             return true
         } catch {
             handle(error)
@@ -241,6 +246,11 @@ final class AppModel: ObservableObject {
         let fresh = try await FirebaseREST.refreshed(s)
         save(fresh)
         return fresh
+    }
+
+    /// 저장 성공 횟수를 세고, 별점 요청 조건이 되면 메인 화면에 알린다
+    private func noteSuccess() {
+        if ReviewPrompt.recordSuccess() { askReview = true }
     }
 
     private func handle(_ error: Error) {

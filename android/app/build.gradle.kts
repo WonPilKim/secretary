@@ -13,8 +13,8 @@ android {
         applicationId = "com.malbiseo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.4.3"
+        versionCode = 11
+        versionName = "0.4.4"
     }
 
     buildTypes {
@@ -60,6 +60,8 @@ dependencies {
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+    // 앱 안 별점 요청 (Google Play 인앱 리뷰)
+    implementation("com.google.android.play:review-ktx:2.0.2")
 
     // 설정 저장 (API 키 등)
     implementation("androidx.datastore:datastore-preferences:1.1.1")

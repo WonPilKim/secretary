@@ -382,7 +382,7 @@ struct ScheduleEditView: View {
     private var shareText: String {
         var t = "[일정] \(title)\n일시: \(Fmt.date.string(from: start)) \(Fmt.time.string(from: start))\n"
         if !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { t += "메모: \(note)\n" }
-        return t + "\n말비서에서 보냄 · malbiseo.kr"
+        return t + "\n말비서에서 보냄 · malbiseo.kr/app"
     }
 
     private func save() async {

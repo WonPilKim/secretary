@@ -38,7 +38,7 @@ fun shareSchedule(context: Context, title: String, note: String, startAt: Long) 
         appendLine("일시: $whenText")
         if (note.isNotBlank()) appendLine("메모: ${note.trim()}")
         appendLine()
-        append("말비서에서 보냄 · malbiseo.kr")
+        append("말비서에서 보냄 · malbiseo.kr/app")
     }
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
     try {
@@ -64,7 +64,7 @@ fun shareSchedules(context: Context, day: java.time.LocalDate, items: List<com.m
             if (s.note.isNotBlank()) appendLine("   ${s.note.trim().replace("\n", " ")}")
         }
         appendLine()
-        append("말비서에서 보냄 · malbiseo.kr")
+        append("말비서에서 보냄 · malbiseo.kr/app")
     }
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
     try {

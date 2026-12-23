@@ -12,6 +12,7 @@ import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.Query
+import com.malbiseo.ReviewPrompt
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -79,6 +80,7 @@ class MemoRepository(private val col: CollectionReference) {
     fun insert(memo: Memo): Long {
         val id = if (memo.id == 0L) newId() else memo.id
         col.document(id.toString()).set(memo.toMap()).logFailure("메모 저장")
+        ReviewPrompt.recordSuccess()
         return id
     }
     fun update(memo: Memo) { col.document(memo.id.toString()).set(memo.toMap()).logFailure("메모 수정") }
@@ -109,6 +111,7 @@ class MeetingRepository(private val col: CollectionReference) {
     fun insert(meeting: Meeting): Long {
         val id = if (meeting.id == 0L) newId() else meeting.id
         col.document(id.toString()).set(meeting.toMap()).logFailure("회의록 저장")
+        ReviewPrompt.recordSuccess()
         return id
     }
     fun update(meeting: Meeting) { col.document(meeting.id.toString()).set(meeting.toMap()).logFailure("회의록 수정") }
@@ -148,6 +151,7 @@ class ScheduleRepository(private val col: CollectionReference) {
     fun insert(schedule: Schedule): Long {
         val id = if (schedule.id == 0L) newId() else schedule.id
         col.document(id.toString()).set(schedule.copy(id = id).toMap()).logFailure("일정 저장")
+        ReviewPrompt.recordSuccess()
         return id
     }
     fun update(schedule: Schedule) { col.document(schedule.id.toString()).set(schedule.toMap()).logFailure("일정 수정") }

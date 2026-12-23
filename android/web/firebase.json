@@ -27,11 +27,6 @@
         "source": "/iphone",
         "destination": "https://apps.apple.com/kr/app/id6848354981",
         "type": 302
-      },
-      {
-        "source": "/app",
-        "destination": "https://apps.apple.com/kr/app/id6848354981",
-        "type": 302
       }
     ],
     "headers": [

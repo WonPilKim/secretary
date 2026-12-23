@@ -1,4 +1,5 @@
 import SwiftUI
+import StoreKit
 
 /// 안드로이드 앱과 같은 아래 탭 5개: 비서 · 메모 · 회의록 · 일정 · 설정
 enum AppTab: Hashable, CaseIterable {
@@ -29,6 +30,7 @@ enum AppTab: Hashable, CaseIterable {
 struct MainTabView: View {
     @EnvironmentObject var model: AppModel
     @State private var tab: AppTab = .assistant
+    @Environment(\.requestReview) private var requestReview
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,6 +48,16 @@ struct MainTabView: View {
         }
         .background(Color.appBackground.ignoresSafeArea())
         .task { if model.memos.isEmpty && model.meetings.isEmpty && model.schedules.isEmpty { await model.reload() } }
+        // 저장을 여러 번 해서 조건이 되면, 저장 직후가 아니라 잠깐 뒤에 별점 창을 띄운다
+        .onChange(of: model.askReview) { ask in
+            guard ask else { return }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                requestReview()
+                ReviewPrompt.markAsked()
+                model.askReview = false
+            }
+        }
     }
 }
 

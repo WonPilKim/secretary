@@ -5,7 +5,7 @@ enum ShareText {
     static func schedule(_ s: Schedule) -> String {
         var t = "[일정] \(s.title)\n일시: \(Fmt.date.string(from: s.startAt)) \(Fmt.time.string(from: s.startAt))\n"
         if !s.note.isEmpty { t += "메모: \(s.note)\n" }
-        return t + "\n말비서에서 보냄 · malbiseo.kr"
+        return t + "\n말비서에서 보냄 · malbiseo.kr/app"
     }
 
     static func day(_ day: Date, _ items: [Schedule]) -> String {
@@ -14,10 +14,10 @@ enum ShareText {
             t += "• \(Fmt.time.string(from: s.startAt)) \(s.title)" + (s.done ? " (완료)" : "") + "\n"
             if !s.note.isEmpty { t += "   \(s.note.replacingOccurrences(of: "\n", with: " "))\n" }
         }
-        return t + "\n말비서에서 보냄 · malbiseo.kr"
+        return t + "\n말비서에서 보냄 · malbiseo.kr/app"
     }
 
-    static func memo(_ m: Memo) -> String { m.text + "\n\n말비서에서 보냄 · malbiseo.kr" }
+    static func memo(_ m: Memo) -> String { m.text + "\n\n말비서에서 보냄 · malbiseo.kr/app" }
 
     static func meeting(_ m: Meeting) -> String {
         var t = "\(m.title)\n\(Fmt.dateTime.string(from: m.createdAt))\n\n"

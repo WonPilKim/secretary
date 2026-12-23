@@ -27,6 +27,7 @@ class MalbiseoApp : Application() {
     override fun onCreate() {
         super.onCreate()
         settings = SettingsStore(this)
+        ReviewPrompt.init(this)
         ReminderScheduler.createChannel(this)
         // 자동 로그인을 꺼두었으면 앱을 새로 켤 때마다 로그아웃
         appScope.launch { auth.applyAutoLogin(settings.autoLogin.first()) }

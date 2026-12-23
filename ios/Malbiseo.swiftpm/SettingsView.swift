@@ -13,7 +13,7 @@ struct SettingsTabView: View {
     @AppStorage(WakeListener.enabledKey) private var wakeOn = false
 
     /// 아이패드에 최신 파일이 들어갔는지 확인용 (zip 을 새로 보낼 때마다 올린다)
-    static let build = "1221-3"
+    static let build = "1223-1"
 
     private let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1"
 
@@ -103,6 +103,8 @@ struct SettingsTabView: View {
                 linkRow("이용약관", "https://malbiseo.kr/terms")
                 Divider()
                 linkRow("고객지원 · 문의", "https://malbiseo.kr/support")
+                Divider()
+                linkRow("말비서 평가하기 ⭐️", ReviewPrompt.writeReviewURL.absoluteString)
                 Divider()
                 HStack {
                     Text("버전")
