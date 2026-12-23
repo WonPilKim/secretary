@@ -124,6 +124,9 @@ final class AppModel: ObservableObject {
             // 안드로이드에서 만든 일정까지 이 기기 알림에 등록
             await Reminders.rescheduleAll(schedules)
             await Reminders.scheduleGoals(goals, logs: goalLogs)
+        } catch is CancellationError {
+            // 당겨서 새로고침 도중 화면이 바뀌어 취소된 것: 오류를 띄우지 않는다
+            return
         } catch {
             // 인터넷이 끊겼으면 저장해 둔 기록을 그대로 보여준다
             if let e = error as? AppError, e.offline, !(memos.isEmpty && meetings.isEmpty && schedules.isEmpty) {
@@ -374,6 +377,7 @@ final class AppModel: ObservableObject {
     }
 
     private func handle(_ error: Error) {
+        if error is CancellationError { return }
         errorMessage = error.localizedDescription
         if error.localizedDescription.contains("다시 로그인") { signOut() }
     }

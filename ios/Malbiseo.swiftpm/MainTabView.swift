@@ -118,6 +118,6 @@ struct TabScreen<Content: View>: View {
             .frame(maxWidth: .infinity)
         }
         .background(Color.appBackground.ignoresSafeArea())
-        .refreshable { await model.reload() }
+        .refreshable { await Task { await model.reload() }.value }
     }
 }

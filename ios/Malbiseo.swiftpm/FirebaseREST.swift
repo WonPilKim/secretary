@@ -520,8 +520,21 @@ enum FirebaseREST {
     static func fetch(_ req: URLRequest) async throws -> (Data, URLResponse) {
         do {
             return try await URLSession.shared.data(for: req)
+        } catch let e as URLError {
+            switch e.code {
+            case .cancelled:
+                // 화면이 바뀌며 요청이 취소된 것. 인터넷 문제가 아니다
+                throw CancellationError()
+            case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost,
+                 .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff, .callIsActive:
+                throw AppError(message: "인터넷 연결을 확인해 주세요.", offline: true)
+            default:
+                throw AppError(message: "서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요. (\(e.code.rawValue))")
+            }
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
-            throw AppError(message: "인터넷 연결을 확인해 주세요.", offline: true)
+            throw AppError(message: "서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.")
         }
     }
 
