@@ -1,7 +1,9 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8">
 <style>
-@font-face{font-family:NK;src:url(NotoSansKR.ttf)}
+@font-face{font-family:NK;font-weight:100 599;src:url(NotoSansKR.ttf),url(N400.ttf)}
+@font-face{font-family:NK;font-weight:600 799;src:url(NotoSansKR.ttf),url(N700.ttf)}
+@font-face{font-family:NK;font-weight:800 900;src:url(NotoSansKR.ttf),url(NK900.ttf)}
 :root{--brand:#4F46E5;--bc:#E6E8FF;--obc:#1E1B6E;--bg:#F6F7FB;--card:#fff;--line:#E5E7F0;--sub:#6B7080;--amber:#F59E0B}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family:NK,sans-serif;-webkit-font-smoothing:antialiased}
@@ -72,6 +74,29 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family
 .prog i{width:70px;height:8px;border-radius:4px;background:rgba(79,70,229,.15);overflow:hidden;position:relative}
 .prog i b{position:absolute;left:0;top:0;bottom:0;background:var(--brand);border-radius:4px}
 .mic{position:absolute;right:30px;bottom:30px}
+.vt{position:relative;margin:2px 14px 8px;height:30px;border-radius:9px;background:#e9eaf2;display:flex;font-size:12.5px;font-weight:700}
+.vt span{flex:1;text-align:center;line-height:30px;position:relative;z-index:2;color:#6b7080}
+.vt .knob{position:absolute;top:3px;left:3px;width:calc(50% - 3px);height:24px;border-radius:7px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.15);z-index:1}
+.calc{margin:0 12px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:6px 4px 8px;position:relative}
+.mon{text-align:center;font-weight:900;font-size:16px;color:var(--brand);margin:2px 0 4px}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);row-gap:1px}
+.grid.over{position:absolute;left:4px;right:4px;top:32px;background:#fff}
+.grid .w{text-align:center;font-size:9.5px;color:#8a90a2;padding-bottom:3px}
+.grid .c{height:47px;text-align:center;font-size:11px;font-weight:600;position:relative;overflow:hidden}
+.grid .c .n{display:inline-block;width:19px;height:19px;line-height:19px;border-radius:50%}
+.grid .c.td .n{border:1.5px solid var(--brand);font-weight:800}
+.grid .su{color:#e11d48}.grid .sa{color:#2563eb}
+.grid .e{font-size:7.5px;background:#E6E8FF;color:#1E1B6E;border-radius:3px;margin:1px 2px 0;white-space:nowrap;overflow:hidden;font-weight:500}
+.grid .h{font-size:7.5px;color:#e11d48;white-space:nowrap;font-weight:500}
+.grid .f{position:absolute;top:0;right:2px;font-size:7px}
+.grid .a{font-size:8.5px;font-weight:800;letter-spacing:-.3px}
+.pl{color:#2563eb}.mi{color:#e11d48}
+.grid .k{font-size:9px;color:#16a34a;font-weight:800;line-height:10px}
+.grid .dt{font-size:10px;color:#b6bac6;line-height:10px}
+.dayl{position:absolute;left:12px;right:12px;top:520px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px 12px;font-size:12.5px}
+.dayl>b{display:block;margin-bottom:6px;font-size:13px}
+.ev2{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}.ev2 span{color:var(--brand);font-weight:700}
+.gr{display:flex;justify-content:space-between;padding:4px 0}
 .listen{display:inline-block;color:var(--brand);font-weight:700}
 </style></head>
 <body>
@@ -80,7 +105,7 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family
 <div class="scene purple" id="s0">
   <div class="big" data-at="0.15" style="top:520px;font-size:96px;font-weight:900;line-height:1.25;letter-spacing:-3px">말만 하세요,<br><span style="color:#FCD34D">정리는 말비서가.</span></div>
   <img data-at="0.6" src="icon.png" style="position:absolute;left:50%;top:900px;width:260px;height:260px;margin-left:-130px;border-radius:60px;box-shadow:0 30px 70px rgba(10,5,60,.4)">
-  <div class="big" data-at="1.1" style="top:1260px;font-size:40px;font-weight:700;opacity:.9">회의 받아쓰기 · 요약 · 메모 · 일정</div>
+  <div class="big" data-at="1.1" style="top:1260px;font-size:40px;font-weight:700;opacity:.9">일정 · 목표 · 회의 요약 · 메모</div>
   <div class="big" data-at="1.5" style="top:1340px"><span style="display:inline-block;background:rgba(255,255,255,.16);border:2px solid rgba(255,255,255,.4);border-radius:99px;padding:12px 34px;font-size:36px;font-weight:700">Android · iPhone</span></div>
 </div>
 
@@ -90,15 +115,15 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family
   <div class="head">"말비서" 부르면<br><em>바로 대답</em>해요</div>
   <div class="phone"><div class="screen"><div class="island"></div><div class="ui">
     <div class="status"><span>9:41</span><span>●●● ▮</span></div>
-    <div class="hdr"><div class="d">12월 17일 (수) · 좋은 아침이에요</div><div class="t">대표님</div></div>
+    <div class="hdr"><div class="d">12월 23일 (수) · 좋은 아침이에요</div><div class="t">대표님</div></div>
     <div class="today"><div class="ic">▦</div><div><b>오늘 일정 3개 · 완료 0개</b><span>다음 · 오전 10:00 주간 회의</span></div></div>
     <div class="chat"><div class="row"><div class="av">말</div><div class="b a">대표님, 무엇을 도와드릴까요? 마이크를 누르고 편하게 말씀해 주세요.</div></div></div>
     <div class="bottom">
-      <div class="chips"><span>오늘 일정</span><span>내일 일정</span><span>회의 시작</span><span>메모</span></div>
+      <div class="chips"><span>오늘 일정</span><span>목표 어때</span><span>회의 시작</span><span>메모</span></div>
       <div class="hint" data-until="1.2">👂 "말비서"라고 불러 보세요</div>
       <div class="hint on" data-at="1.2" style="position:absolute;top:36px">말비서 듣는 중…</div>
       <div class="input"><div class="f">말비서에게 부탁하기</div><div class="m">🎙</div></div>
-      <div class="tabs"><div class="on"><i>💬</i>비서</div><div><i>📝</i>메모</div><div><i>🎙</i>회의록</div><div><i>📅</i>일정</div><div><i>⚙︎</i>설정</div></div>
+      <div class="tabs"><div class="on"><i>💬</i>비서</div><div><i>📅</i>일정</div><div><i>🚩</i>목표</div><div><i>📝</i>메모</div><div><i>🎙</i>회의록</div><div><i>⚙︎</i>설정</div></div>
     </div>
   </div></div></div>
   <div class="say user" data-at="0.6" style="left:70px;top:860px"><span class="wave" id="w1"><i></i><i></i><i></i><i></i></span>말비서!</div>
@@ -112,7 +137,7 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family
   <div class="head">말 한마디면<br><em>일정 등록</em> 끝</div>
   <div class="phone"><div class="screen"><div class="island"></div><div class="ui">
     <div class="status"><span>9:41</span><span>●●● ▮</span></div>
-    <div class="hdr"><div class="d">12월 17일 (수) · 좋은 아침이에요</div><div class="t">대표님</div></div>
+    <div class="hdr"><div class="d">12월 23일 (수) · 좋은 아침이에요</div><div class="t">대표님</div></div>
     <div class="today"><div class="ic">▦</div><div><b>오늘 일정 3개 · 완료 0개</b><span>다음 · 오전 10:00 주간 회의</span></div></div>
     <div class="chat">
       <div class="b u" data-at="0.4" data-type="0.4,1.0">내일 오후 3시 치과 일정 추가 저장</div>
@@ -120,32 +145,70 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family
 일정 화면에서 수정하거나 카카오톡으로 공유할 수 있어요.</div></div>
     </div>
     <div class="bottom">
-      <div class="chips"><span>오늘 일정</span><span>내일 일정</span><span>회의 시작</span><span>메모</span></div>
+      <div class="chips"><span>오늘 일정</span><span>목표 어때</span><span>회의 시작</span><span>메모</span></div>
       <div class="input"><div class="f">말비서에게 부탁하기</div><div class="m">🎙</div></div>
-      <div class="tabs"><div class="on"><i>💬</i>비서</div><div><i>📝</i>메모</div><div><i>🎙</i>회의록</div><div><i>📅</i>일정</div><div><i>⚙︎</i>설정</div></div>
+      <div class="tabs"><div class="on"><i>💬</i>비서</div><div><i>📅</i>일정</div><div><i>🚩</i>목표</div><div><i>📝</i>메모</div><div><i>🎙</i>회의록</div><div><i>⚙︎</i>설정</div></div>
     </div>
   </div></div></div>
   <div class="say bot" data-at="2.4" style="left:50%;transform:translateX(-50%);top:1685px;font-size:36px">끝에 "저장"이라고 하면 바로 저장</div>
 </div>
 
-<!-- 3. 일정 알림 -->
+<!-- 3. 목표 기록 -->
 <div class="scene soft" id="s3">
-  <div class="chip">03 · 일정 알림</div>
-  <div class="head">전날 아침 8시,<br><em>미리 알려</em> 드려요</div>
+  <div class="chip">03 · 목표 기록</div>
+  <div class="head">목표도 말로<br><em>매일 기록</em>해요</div>
   <div class="phone"><div class="screen"><div class="island"></div><div class="ui">
-    <div class="lock">
-      <div class="dt">12월 17일 수요일</div>
-      <div class="tm">8:00</div>
-      <div class="noti" data-at="0.6" style="top:300px"><img src="icon.png"><div style="flex:1"><div class="h"><span>말비서</span><span>지금</span></div><b>내일 일정 · 치과</b><span>12월 18일 (목) 오후 3:00</span></div></div>
-      <div class="noti" data-at="1.4" style="top:390px"><img src="icon.png"><div style="flex:1"><div class="h"><span>말비서</span><span>8:00</span></div><b>내일 일정 · 팀 저녁 회식</b><span>12월 18일 (목) 오후 7:00</span></div></div>
+    <div class="status"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="hdr"><div class="d">12월 23일 (수) · 좋은 아침이에요</div><div class="t">대표님</div></div>
+    <div class="chat">
+      <div class="b u" data-at="0.3" data-type="0.3,0.6">오늘 5만 원 저축했어</div>
+      <div class="row" data-at="1.0"><div class="av">말</div><div class="b a" data-type="1.0,0.9">"2년 안에 1억 모으기"에 +5만 원 입금했어요.
+오늘 합계 +15만 원 · 기준보다 1만 3,200원 더 모았어요 🎉
+👍 계획보다 41만 6,000원 앞서 있어요</div></div>
+      <div class="b u" data-at="2.2" data-type="2.2,0.5">병원비로 3만 원 뺐어</div>
+      <div class="row" data-at="2.9"><div class="av">말</div><div class="b a">−3만 원 출금(병원비)으로 적었어요.
+오늘 합계 +12만 원</div></div>
+    </div>
+    <div class="bottom">
+      <div class="chips"><span>오늘 일정</span><span>목표 어때</span><span>회의 시작</span><span>메모</span></div>
+      <div class="input"><div class="f">말비서에게 부탁하기</div><div class="m">🎙</div></div>
+      <div class="tabs"><div class="on"><i>💬</i>비서</div><div><i>📅</i>일정</div><div><i>🚩</i>목표</div><div><i>📝</i>메모</div><div><i>🎙</i>회의록</div><div><i>⚙︎</i>설정</div></div>
     </div>
   </div></div></div>
-  <div class="say bot" data-at="2.2" style="left:50%;transform:translateX(-50%);top:1685px;font-size:36px">일정마다 10분 전 · 1시간 전 알림도</div>
+  <div class="say bot" data-at="1.9" style="left:50%;transform:translateX(-50%);top:1685px;font-size:36px">하루에 얼마씩 모을지 알려 줘요</div>
+</div>
+
+<!-- 3-2. 달력 -->
+<div class="scene soft" id="s3b">
+  <div class="chip">04 · 한눈에 보는 달력</div>
+  <div class="head">일정과 목표를<br><em>달력 한눈에</em></div>
+  <div class="phone"><div class="screen"><div class="island"></div><div class="ui">
+    <div class="status"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="hdr"><div class="d">2026년</div><div class="t">일정</div></div>
+    <div class="vt"><span class="v1">일정</span><span class="v2">목표</span><i class="knob" id="knob"></i></div>
+    <div class="calc">
+      <div class="mon">12월</div>
+      <div class="grid" id="gridA"></div>
+      <div class="grid over" id="gridB" data-at="1.9"></div>
+    </div>
+    <div class="dayl" data-until="1.9"><b>12월 23일 (수)</b>
+      <div class="ev2"><span>오후 2:00</span>병원</div>
+      <div class="gr">💰 1억 모으기 <b class="pl">+150,000원</b></div>
+      <div class="gr">✅ 매일 운동하기 <b style="color:#16a34a">했어요</b></div>
+    </div>
+    <div class="dayl over2" data-at="1.9"><b>💰 1억 모으기 · 12월</b>
+      <div class="gr">이번 달 입금 <b class="pl">+2,153,600원</b></div>
+      <div class="gr">이번 달 출금 <b class="mi">−50,000원</b></div>
+      <div class="gr">이번 달 기준 <b>4,240,800원</b></div>
+    </div>
+    <div class="bottom"><div class="tabs"><div><i>💬</i>비서</div><div class="on"><i>📅</i>일정</div><div><i>🚩</i>목표</div><div><i>📝</i>메모</div><div><i>🎙</i>회의록</div><div><i>⚙︎</i>설정</div></div></div>
+  </div></div></div>
+  <div class="say bot" data-at="2.4" style="left:50%;transform:translateX(-50%);top:1685px;font-size:36px">공휴일 · 일정 · 저축액까지</div>
 </div>
 
 <!-- 4. 회의록 -->
 <div class="scene soft" id="s4">
-  <div class="chip">04 · 회의록</div>
+  <div class="chip">05 · 회의록</div>
   <div class="head">회의는 받아 적고<br><em>AI가 요약</em>까지</div>
   <div class="phone"><div class="screen"><div class="island"></div><div class="ui">
     <div class="status"><span>9:41</span><span>●●● ▮</span></div>
@@ -169,11 +232,11 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family
 
 <!-- 5. 메모 -->
 <div class="scene soft" id="s5">
-  <div class="chip">05 · 음성 메모</div>
+  <div class="chip">06 · 음성 메모</div>
   <div class="head">말로 메모하고<br><em>말로 물어봐요</em></div>
   <div class="phone"><div class="screen"><div class="island"></div><div class="ui">
     <div class="status"><span>9:41</span><span>●●● ▮</span></div>
-    <div class="hdr"><div class="d">12월 17일 (수) · 좋은 아침이에요</div><div class="t">대표님</div></div>
+    <div class="hdr"><div class="d">12월 23일 (수) · 좋은 아침이에요</div><div class="t">대표님</div></div>
     <div class="chat">
       <div class="b u" data-at="0.3" data-type="0.3,0.5">메모 우유 사기</div>
       <div class="row" data-at="0.9"><div class="av">말</div><div class="b a">메모했어요: "우유 사기"</div></div>
@@ -182,31 +245,6 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family
 • 우유 사기 (12월 17일)
 • 기획서 초안 검토 (12월 16일)
 • 주말 장보기 목록 (12월 15일)</div></div>
-    </div>
-  </div></div></div>
-</div>
-
-<!-- 6. 말로 지우기 -->
-<div class="scene soft" id="s6">
-  <div class="chip">06 · 말로 지우기</div>
-  <div class="head">지울 때도<br><em>말로 간단히</em></div>
-  <div class="phone"><div class="screen"><div class="island"></div><div class="ui">
-    <div class="status"><span>9:41</span><span>●●● ▮</span></div>
-    <div class="hdr"><div class="d">12월 17일 (수) · 좋은 아침이에요</div><div class="t">대표님</div></div>
-    <div class="chat">
-      <div class="b u" data-at="0.3" data-type="0.3,0.5">오늘 일정 삭제</div>
-      <div class="row" data-at="0.9"><div class="av">말</div><div class="b a" data-type="0.9,0.9">12월 17일 (수) 일정이 3개 있어요.
-1. 오전 10:00 주간 회의
-2. 오후 3:00 치과
-3. 오후 7:00 저녁 약속
-몇 번째를 지울까요? 다 지우려면 "전체"라고 말씀해 주세요.</div></div>
-      <div class="b u" data-at="2.0">2번</div>
-      <div class="row" data-at="2.6"><div class="av">말</div><div class="b a">오후 3:00 치과 일정을 지웠어요.</div></div>
-    </div>
-    <div class="bottom">
-      <div class="chips" data-until="2.0"><span>1번</span><span>2번</span><span>3번</span><span>전체</span><span>취소</span></div>
-      <div class="input"><div class="f">말비서에게 부탁하기</div><div class="m">🎙</div></div>
-      <div class="tabs"><div class="on"><i>💬</i>비서</div><div><i>📝</i>메모</div><div><i>🎙</i>회의록</div><div><i>📅</i>일정</div><div><i>⚙︎</i>설정</div></div>
     </div>
   </div></div></div>
 </div>
@@ -223,7 +261,35 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#fff;font-family
 <div class="prog" id="prog"><i><b></b></i><i><b></b></i><i><b></b></i><i><b></b></i><i><b></b></i><i><b></b></i></div>
 <script>
 // 장면 길이(초) — 배경 음악 32.7초에 맞춘다
-const DUR = [3.5, 4.5, 4.5, 4.0, 4.5, 4.0, 4.5, 3.2];
+// 달력 칸 만들기 (2026년 12월, 1일 화요일)
+(function(){
+  const ev={3:['팀 회의'],8:['치과'],17:['보고서 마감'],23:['병원'],29:['송년회']};
+  const money={18:'+15만',19:'+13.7만',20:'+150만',21:'+13.7만',22:'−2만',23:'+15만'};
+  const chk=new Set([16,17,18,20,21,22,23]);
+  function build(id, goal){
+    const g=document.getElementById(id);
+    let h=['일','월','화','수','목','금','토'].map((w,i)=>`<div class="w ${i==0?'su':i==6?'sa':''}">${w}</div>`).join('');
+    for(let i=0;i<35;i++){
+      const d=i-1; const dow=i%7;
+      if(d<1||d>31){h+='<div class="c"></div>';continue;}
+      const cls=(dow==0||d==25?'su':dow==6?'sa':'')+(d==23?' td':'');
+      let inner=`<span class="n">${d}</span>`;
+      if(d==25) inner+='<div class="h">성탄절</div>';
+      if(!goal){
+        if(money[d]||chk.has(d)) inner+='<span class="f">🚩</span>';
+        (ev[d]||[]).slice(0,1).forEach(t=>inner+=`<div class="e">${t}</div>`);
+      } else {
+        if(money[d]) inner+=`<div class="a ${money[d][0]=='−'?'mi':'pl'}">${money[d]}</div>`;
+        if(chk.has(d)) inner+='<div class="k">✓</div>';
+        if(!money[d]&&!chk.has(d)&&d<=23&&d>=14) inner+='<div class="dt">·</div>';
+      }
+      h+=`<div class="c ${cls}">${inner}</div>`;
+    }
+    g.innerHTML=h;
+  }
+  build('gridA',false); build('gridB',true);
+})();
+const DUR = [3.5, 4.5, 4.5, 4.5, 4.5, 4.0, 4.0, 3.2];
 const START = DUR.reduce((a, d, i) => (a.push(i ? a[i-1] + DUR[i-1] : 0), a), []);
 const TOTAL = START[START.length-1] + DUR[DUR.length-1];
 const FADE = 0.35;
@@ -263,6 +329,8 @@ function render(T) {
     el.querySelectorAll('.wave i').forEach((w, k) => {
       w.style.height = (12 + 26 * Math.abs(Math.sin(t * 9 + k * 1.3))) + 'px';
     });
+    const knob = el.querySelector('#knob');
+    if (knob) { const p = ease((t - 1.6) / 0.35); knob.style.transform = `translateX(${p * 100}%)`; }
     const rec = el.querySelector('#rec');
     if (rec) rec.style.opacity = (Math.floor(t * 2) % 2) ? .3 : 1;
     const clk = el.querySelector('#clk');

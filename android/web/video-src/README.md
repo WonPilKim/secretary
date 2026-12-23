@@ -1,6 +1,6 @@
 # 홈페이지 소개 영상 만들기
 
-`public/video/malbiseo.mp4` (1080×1920, 32.7초) 를 만드는 원본입니다.
+`public/video/malbiseo.mp4` (1080×1920, 32.7초 · 호출·일정·목표·달력·회의록·메모) 를 만드는 원본입니다.
 
 1. 이 폴더에 `NotoSansKR.ttf`(Google Fonts의 Noto Sans KR)와 `icon.png`(public/icon.png) 를 넣습니다.
 2. `node render.js` → `frames/` 에 장면 이미지 981장이 만들어집니다 (Playwright 필요).
