@@ -212,7 +212,7 @@ inquiries/{id}                  홈페이지 문의·오류 신고
 | 번들 ID | `com.malbiseo.app` |
 | 팀 ID | `87N6H65VPW` |
 | App Store ID | `6848354981` (https://apps.apple.com/kr/app/id6848354981) |
-| 버전 | 1.0 출시, 1.0.1 심사 중, 1.1.0 (빌드 15) 준비 (목표 기능) |
+| 버전 | 1.0 출시, 1.0.1 심사 중, 1.1.0 (빌드 17) 업로드 (목표 기능) |
 | 지원 | iPhone 전용, 세로 화면 |
 | UI | Swift, SwiftUI (Swift Playgrounds 앱 프로젝트 `ios/Malbiseo.swiftpm`) |
 | 데이터 | Firebase REST 직접 호출. 로그인 정보는 키체인, 마지막 기록은 폰에 보관 |
