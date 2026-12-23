@@ -1101,3 +1101,80 @@ struct GoalEditView: View {
         if await model.saveGoal(g) { dismiss() } else { error = model.errorMessage ?? "저장하지 못했어요." }
     }
 }
+
+
+// MARK: 달력에서 쓰는 목표 부품
+
+/// 목표 종류 표시: 💰 저축, ➕ 쌓아가기, ⚖️ 체중, 📈 현재 값, ✅ 매일 체크
+func goalEmoji(_ g: Goal) -> String {
+    if g.isHabit { return "✅" }
+    if g.cumulative { return g.unit == "원" ? "💰" : "➕" }
+    return g.unit == "kg" ? "⚖️" : "📈"
+}
+
+/// 달력에서 날짜를 눌렀을 때 그날 목표 기록 한 줄
+struct GoalDayRow: View {
+    let goal: Goal
+    let log: GoalLog
+
+    var body: some View {
+        let sum = log.items.reduce(0) { $0 + $1.amount }
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text("\(goalEmoji(goal)) \(goal.title)").font(.subheadline.weight(.bold)).lineLimit(1)
+                Spacer()
+                if goal.isHabit {
+                    Text(log.done ? "했어요" : "안 했어요").font(.subheadline.weight(.bold))
+                        .foregroundColor(log.done ? .green : .subText)
+                } else if GoalLogic.isLedger(goal) {
+                    Text(GoalLogic.signed(sum, goal.unit)).font(.subheadline.weight(.bold)).foregroundColor(ledgerColor(sum))
+                } else {
+                    Text(GoalLogic.amount(log.value ?? 0, goal.unit)).font(.subheadline.weight(.bold)).foregroundColor(.brand)
+                }
+            }
+            let sub: String = {
+                if GoalLogic.isLedger(goal) {
+                    let parts = log.items.map { e in
+                        (e.note.isEmpty ? (e.amount >= 0 ? GoalLogic.inLabel(goal.unit) : GoalLogic.outLabel(goal.unit)) : e.note)
+                            + " " + GoalLogic.signed(e.amount, goal.unit).replacingOccurrences(of: "원", with: "")
+                    }
+                    return (parts + [GoalLogic.dayCompare(goal, sum)].compactMap { $0 }).joined(separator: " · ")
+                }
+                return log.note
+            }()
+            if !sub.isEmpty { Text(sub).font(.caption).foregroundColor(.subText) }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+        .contentShape(Rectangle())
+    }
+}
+
+/// 달력 [목표] 보기 아래: 저축 목표의 이번 달 입금·출금·기준
+struct GoalMonthSummary: View {
+    let goal: Goal
+    let logs: [GoalLog]
+    let month: Date
+
+    var body: some View {
+        let cal = Calendar.current
+        let prefix = String(GoalLogic.key(month).prefix(7))
+        let entries = logs.filter { $0.goalId == goal.id && $0.date.hasPrefix(prefix) }.flatMap { $0.items }
+        let plus = entries.filter { $0.amount > 0 }.reduce(0) { $0 + $1.amount }
+        let minus = entries.filter { $0.amount < 0 }.reduce(0) { $0 + $1.amount }
+        VStack(alignment: .leading, spacing: 4) {
+            Text("\(goalEmoji(goal)) \(goal.title) · \(cal.component(.month, from: month))월")
+                .font(.subheadline.weight(.bold)).lineLimit(1)
+            KeyValueRow(key: "이번 달 \(GoalLogic.inLabel(goal.unit))", value: GoalLogic.signed(plus, goal.unit), color: ledgerPlus)
+            KeyValueRow(key: "이번 달 \(GoalLogic.outLabel(goal.unit))", value: GoalLogic.signed(minus, goal.unit), color: ledgerMinus)
+            if let b = GoalLogic.monthBase(goal, month: month) {
+                KeyValueRow(key: "이번 달 기준", value: GoalLogic.amount(b, goal.unit))
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+        .contentShape(Rectangle())
+    }
+}

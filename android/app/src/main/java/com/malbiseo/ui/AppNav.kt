@@ -210,7 +210,10 @@ fun AppNav() {
                 )
             }
             composable(Routes.SCHEDULE) {
-                ScheduleScreen(onOpen = { id, day -> nav.navigate(Routes.scheduleEdit(id, day)) })
+                ScheduleScreen(
+                    onOpen = { id, day -> nav.navigate(Routes.scheduleEdit(id, day)) },
+                    onOpenGoal = { nav.navigate(Routes.goal(it)) },
+                )
             }
             composable(
                 "schedule_edit/{id}?date={date}",

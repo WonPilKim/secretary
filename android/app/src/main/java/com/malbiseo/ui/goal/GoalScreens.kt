@@ -1142,3 +1142,67 @@ private val UNIT_PRESETS = listOf("원", "kg", "km", "쪽", "회")
 
 /** 1.0E8 대신 "100000000", 72.5 는 그대로 */
 private fun plain(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
+
+
+// ───────────────────────── 달력에서 쓰는 목표 부품 ─────────────────────────
+
+/** 목표 종류 표시: 💰 저축, ➕ 쌓아가기, ⚖️ 체중, 📈 현재 값, ✅ 매일 체크 */
+fun goalEmoji(g: Goal): String = when {
+    g.isHabit -> "✅"
+    g.cumulative -> if (g.unit == "원") "💰" else "➕"
+    g.unit == "kg" -> "⚖️"
+    else -> "📈"
+}
+
+/** 달력에서 날짜를 눌렀을 때 그날 목표 기록 한 줄 */
+@Composable
+fun GoalDayRow(goal: Goal, log: GoalLog, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    AppCard(Modifier.fillMaxWidth(), onClick = onClick) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${goalEmoji(goal)} ${goal.title}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
+                when {
+                    goal.isHabit -> Text(if (log.done) "했어요" else "안 했어요", fontWeight = FontWeight.Bold,
+                        color = if (log.done) androidx.compose.ui.graphics.Color(0xFF16A34A) else colors.onSurfaceVariant)
+                    GoalLogic.isLedger(goal) -> {
+                        val sum = log.items.sumOf { it.amount }
+                        Text(GoalLogic.signed(sum, goal.unit), fontWeight = FontWeight.Bold, color = signColor(sum))
+                    }
+                    else -> Text(GoalLogic.amount(log.value ?: 0.0, goal.unit), fontWeight = FontWeight.Bold, color = colors.primary)
+                }
+            }
+            val sub = when {
+                GoalLogic.isLedger(goal) -> {
+                    val sum = log.items.sumOf { it.amount }
+                    val parts = log.items.map { e ->
+                        (e.note.ifBlank { if (e.amount >= 0) GoalLogic.inLabel(goal.unit) else GoalLogic.outLabel(goal.unit) }) +
+                            " " + GoalLogic.signed(e.amount, goal.unit).removeSuffix("원")
+                    }
+                    (parts + listOfNotNull(GoalLogic.dayCompare(goal, sum))).joinToString(" · ")
+                }
+                else -> log.note
+            }
+            if (sub.isNotBlank()) {
+                Text(sub, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** 달력 [목표] 보기 아래: 저축 목표의 이번 달 입금·출금·기준 */
+@Composable
+fun GoalMonthSummary(goal: Goal, logs: List<GoalLog>, month: java.time.YearMonth, onClick: () -> Unit) {
+    val prefix = "%04d-%02d".format(month.year, month.monthValue)
+    val entries = logs.filter { it.goalId == goal.id && it.date.startsWith(prefix) }.flatMap { it.items }
+    val plus = entries.filter { it.amount > 0 }.sumOf { it.amount }
+    val minus = entries.filter { it.amount < 0 }.sumOf { it.amount }
+    AppCard(Modifier.fillMaxWidth(), onClick = onClick) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("${goalEmoji(goal)} ${goal.title} · ${month.monthValue}월", fontWeight = FontWeight.Bold, maxLines = 1)
+            KeyValue("이번 달 ${GoalLogic.inLabel(goal.unit)}", GoalLogic.signed(plus, goal.unit), PLUS)
+            KeyValue("이번 달 ${GoalLogic.outLabel(goal.unit)}", GoalLogic.signed(minus, goal.unit), MINUS)
+            GoalLogic.monthBase(goal, month)?.let { KeyValue("이번 달 기준", GoalLogic.amount(it, goal.unit)) }
+        }
+    }
+}

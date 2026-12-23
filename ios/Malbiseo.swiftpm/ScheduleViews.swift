@@ -5,15 +5,38 @@ struct ScheduleTabView: View {
     @EnvironmentObject var model: AppModel
     @State private var day = Date()
     @State private var editing: Schedule?
+    @State private var month = Date()
+    /// 달력 위 [일정 | 목표] 보기
+    @State private var goalView = false
+    @State private var openedGoal: Goal?
 
     private var items: [Schedule] { model.items(on: day) }
+
+    /// 이 날의 목표 기록 (빈 기록, 지운 목표의 기록은 빼고)
+    private var dayGoals: [DayGoal] {
+        let k = GoalLogic.key(day)
+        return model.goals.compactMap { g in
+            guard let l = model.goalLogs.first(where: { $0.goalId == g.id && $0.date == k }), GoalLogic.hasRecord(g, l) else { return nil }
+            return DayGoal(goal: g, log: l)
+        }
+    }
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             TabScreen {
                 ScreenHeader(title: "일정", subtitle: Fmt.year.string(from: day))
 
-                MonthCalendarView(day: $day, schedules: model.schedules)
+                if !model.goals.isEmpty {
+                    Picker("보기", selection: $goalView) {
+                        Text("일정").tag(false)
+                        Text("목표").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
+                }
+
+                MonthCalendarView(day: $day, month: $month, schedules: model.schedules,
+                                  goals: model.goals, goalLogs: model.goalLogs, goalView: goalView)
                     .card()
                     .padding(.horizontal, 16)
 
@@ -22,7 +45,7 @@ struct ScheduleTabView: View {
                          + (Holidays.of(day).map { " · \($0.full)" } ?? ""))
                         .font(.headline)
                     Spacer()
-                    if !items.isEmpty {
+                    if !goalView && !items.isEmpty {
                         Text("\(items.filter { $0.done }.count)/\(items.count) 완료").font(.caption).foregroundColor(.subText)
                         Menu {
                             ShareLink(item: ShareText.day(day, items)) {
@@ -43,13 +66,37 @@ struct ScheduleTabView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 6)
 
-                if items.isEmpty {
+                if goalView {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        Text("+ 입금 · − 출금 · ✓ 매일 체크 · · 기록 없음").font(.caption2).foregroundColor(.subText)
+                        if dayGoals.isEmpty {
+                            Text("이 날은 목표 기록이 없어요.").font(.subheadline).foregroundColor(.subText)
+                        }
+                        ForEach(dayGoals) { x in
+                            GoalDayRow(goal: x.goal, log: x.log).onTapGesture { openedGoal = x.goal }
+                        }
+                        ForEach(model.goals.filter { GoalLogic.isLedger($0) && $0.unit == "원" }) { g in
+                            GoalMonthSummary(goal: g, logs: model.goalLogs, month: month).onTapGesture { openedGoal = g }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 72)
+                } else if items.isEmpty && dayGoals.isEmpty {
                     EmptyStateView(systemName: "calendar.badge.plus", title: "일정이 없어요",
                                    message: "오른쪽 아래 ＋ 버튼을 눌러 이 날의 일정을 추가하세요")
                 } else {
-                    LazyVStack(spacing: 10) {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        if items.isEmpty {
+                            Text("일정이 없어요.").font(.subheadline).foregroundColor(.subText)
+                        }
                         ForEach(items) { s in
                             ScheduleRow(item: s).onTapGesture { editing = s }
+                        }
+                        if !dayGoals.isEmpty {
+                            Text("🚩 목표 기록").font(.subheadline.weight(.bold)).padding(.top, 6)
+                            ForEach(dayGoals) { x in
+                                GoalDayRow(goal: x.goal, log: x.log).onTapGesture { openedGoal = x.goal }
+                            }
                         }
                     }
                     .padding(.horizontal, 16)
@@ -69,6 +116,7 @@ struct ScheduleTabView: View {
             .padding(20)
         }
         .sheet(item: $editing) { s in ScheduleEditView(existing: s, day: s.startAt) }
+        .sheet(item: $openedGoal) { g in GoalDetailView(goalId: g.id) }
         .sheet(isPresented: $model.openNewSchedule) { ScheduleEditView(existing: nil, day: day) }
     }
 }
@@ -76,8 +124,11 @@ struct ScheduleTabView: View {
 /// 달력: 일정이 있는 날은 날짜 아래에 제목을 최대 2개, 더 있으면 "+N" (안드로이드와 같은 모양)
 struct MonthCalendarView: View {
     @Binding var day: Date
+    @Binding var month: Date
     let schedules: [Schedule]
-    @State private var month = Date()
+    var goals: [Goal] = []
+    var goalLogs: [GoalLog] = []
+    var goalView = false
 
     private var cal: Calendar {
         var c = Calendar(identifier: .gregorian)
@@ -104,8 +155,25 @@ struct MonthCalendarView: View {
         Dictionary(grouping: schedules.sorted { $0.startAt < $1.startAt }) { cal.startOfDay(for: $0.startAt) }
     }
 
+    /// 날짜(yyyy-MM-dd) → 목표 요약
+    private var goalByDay: [String: GoalCellInfo] {
+        let byId = Dictionary(goals.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var out: [String: GoalCellInfo] = [:]
+        for l in goalLogs {
+            guard let g = byId[l.goalId], GoalLogic.hasRecord(g, l) else { continue }
+            var c = out[l.date] ?? GoalCellInfo()
+            if g.isHabit { c.checked = true }
+            else if GoalLogic.isLedger(g) && g.unit == "원" { c.money = (c.money ?? 0) + l.items.reduce(0) { $0 + $1.amount } }
+            else { c.other = true }
+            out[l.date] = c
+        }
+        return out
+    }
+
     var body: some View {
         let groups = byDay
+        let goalCells = goalByDay
+        let goalStart = goals.map { GoalLogic.startDay($0) }.min()
         VStack(spacing: 6) {
             HStack {
                 Button { move(-1) } label: { Image(systemName: "chevron.left").padding(8) }
@@ -131,7 +199,8 @@ struct MonthCalendarView: View {
                     HStack(spacing: 0) {
                         ForEach(0..<7, id: \.self) { c in
                             if let d = rows[r][c] {
-                                dayCell(d, col: c, items: groups[cal.startOfDay(for: d)] ?? [])
+                                dayCell(d, col: c, items: groups[cal.startOfDay(for: d)] ?? [],
+                                        goal: goalCells[GoalLogic.key(d)], goalStart: goalStart)
                             } else {
                                 Color.clear.frame(maxWidth: .infinity, minHeight: 62)
                             }
@@ -155,8 +224,9 @@ struct MonthCalendarView: View {
         }
     }
 
-    private func dayCell(_ d: Date, col: Int, items: [Schedule]) -> some View {
+    private func dayCell(_ d: Date, col: Int, items: [Schedule], goal: GoalCellInfo?, goalStart: Int64?) -> some View {
         let selected = cal.isDate(d, inSameDayAs: day)
+        let empty = goal == nil && goalStart != nil && d <= Date() && GoalLogic.epochDay(d) >= (goalStart ?? 0)
         let today = cal.isDateInToday(d)
         let holiday = Holidays.of(d)
         // 공휴일 이름을 먼저 보여주고, 그만큼 일정 제목은 하나 덜 보여준다
@@ -172,6 +242,15 @@ struct MonthCalendarView: View {
                 if let h = holiday {
                     Text(h.short).font(.system(size: 9)).lineLimit(1).foregroundColor(.red)
                 }
+                if goalView {
+                    if let v = goal?.money {
+                        Text(GoalLogic.compact(v)).font(.system(size: 9, weight: .bold)).lineLimit(1)
+                            .minimumScaleFactor(0.7).foregroundColor(ledgerColor(v))
+                    }
+                    if goal?.checked == true { Text("✓").font(.system(size: 10, weight: .bold)).foregroundColor(.green) }
+                    if let g = goal, g.other, g.money == nil, !g.checked { Text("•").font(.system(size: 11)).foregroundColor(.brand) }
+                    if empty { Text("·").font(.system(size: 11)).foregroundColor(.subText) }
+                } else {
                 ForEach(items.prefix(shown)) { s in
                     Text(s.title)
                         .font(.system(size: 9))
@@ -185,7 +264,12 @@ struct MonthCalendarView: View {
                 if items.count > shown {
                     Text("+\(items.count - shown)").font(.system(size: 9)).foregroundColor(.subText)
                 }
+                }
                 Spacer(minLength: 0)
+            }
+            .overlay(alignment: .topTrailing) {
+                // 일정 보기에서는 목표를 기록한 날에 작은 깃발
+                if !goalView && goal != nil { Text("🚩").font(.system(size: 8)).padding(.top, 1).padding(.trailing, 2) }
             }
             .padding(.top, 3)
             .padding(.horizontal, 1)
@@ -196,6 +280,23 @@ struct MonthCalendarView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(cal.component(.month, from: d))월 \(cal.component(.day, from: d))일\(holiday.map { ", \($0.full)" } ?? ""), 일정 \(items.count)개")
     }
+}
+
+/// 날짜를 눌렀을 때 보이는 목표 기록 한 건
+struct DayGoal: Identifiable {
+    let goal: Goal
+    let log: GoalLog
+    var id: String { log.id }
+}
+
+/// 달력 칸에 보일 목표 요약
+struct GoalCellInfo {
+    /// 저축(원) 목표들의 그날 합계
+    var money: Double?
+    /// 매일 체크를 한 날
+    var checked = false
+    /// 그 밖의 기록 (체중 등)
+    var other = false
 }
 
 private extension Array {

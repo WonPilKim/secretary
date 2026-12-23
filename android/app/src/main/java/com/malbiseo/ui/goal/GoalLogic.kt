@@ -212,6 +212,29 @@ object GoalLogic {
         return sign + body
     }
 
+    /** 달력 칸용 짧은 숫자: +15만, −2만, +1.2억, +3,000 */
+    fun compact(v: Double): String {
+        val sign = if (v < 0) "−" else "+"
+        val a = abs(v)
+        fun trim(x: Double) = if (x == kotlin.math.floor(x)) x.toLong().toString() else String.format(java.util.Locale.US, "%.1f", x).trimEnd('0').trimEnd('.')
+        return sign + when {
+            a >= 100_000_000 -> trim(kotlin.math.round(a / 10_000_000) / 10) + "억"
+            a >= 10_000 -> trim(kotlin.math.round(a / 1_000) / 10) + "만"
+            else -> formatInput(a.roundToLong().toString())
+        }
+    }
+
+    /** 이번 달 기준 합계 = 하루 기준 × 이번 달 중 목표 기간에 든 날 수 */
+    fun monthBase(g: Goal, month: java.time.YearMonth): Double? {
+        val base = dailyBase(g) ?: return null
+        val from = maxOf(month.atDay(1).toEpochDay(), startDay(g))
+        val to = minOf(month.atEndOfMonth().toEpochDay(), g.endEpochDay)
+        return if (to < from) 0.0 else base * (to - from + 1)
+    }
+
+    /** 이 날 기록이 의미가 있는지 (빈 기록 제외) */
+    fun hasRecord(g: Goal, log: GoalLog): Boolean = if (g.isHabit) log.done else log.value != null
+
     /** 입금·출금 버튼 이름 */
     fun inLabel(unit: String) = if (unit == "원") "입금" else "더하기"
     fun outLabel(unit: String) = if (unit == "원") "출금" else "빼기"

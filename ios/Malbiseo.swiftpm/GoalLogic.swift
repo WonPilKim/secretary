@@ -223,6 +223,32 @@ enum GoalLogic {
         return sign + body
     }
 
+    /// 달력 칸용 짧은 숫자: +15만, −2만, +1.2억, +3,000
+    static func compact(_ v: Double) -> String {
+        let sign = v < 0 ? "−" : "+"
+        let a = abs(v)
+        func trim(_ x: Double) -> String {
+            x == x.rounded() ? String(Int64(x)) : String(format: "%.1f", x)
+        }
+        if a >= 100_000_000 { return sign + trim((a / 10_000_000).rounded() / 10) + "억" }
+        if a >= 10_000 { return sign + trim((a / 1_000).rounded() / 10) + "만" }
+        return sign + formatInput(String(Int64(a.rounded())))
+    }
+
+    /// 이 달(그 달 안의 아무 날) 기준 합계 = 하루 기준 × 이 달 중 목표 기간에 든 날 수
+    static func monthBase(_ g: Goal, month: Date) -> Double? {
+        guard let base = dailyBase(g) else { return nil }
+        let cal = Calendar.current
+        guard let interval = cal.dateInterval(of: .month, for: month),
+              let last = cal.date(byAdding: .day, value: -1, to: interval.end) else { return nil }
+        let from = max(epochDay(interval.start), startDay(g))
+        let to = min(epochDay(last), g.endEpochDay)
+        return to < from ? 0 : base * Double(to - from + 1)
+    }
+
+    /// 이 날 기록이 의미가 있는지 (빈 기록 제외)
+    static func hasRecord(_ g: Goal, _ log: GoalLog) -> Bool { g.isHabit ? log.done : log.value != nil }
+
     static func inLabel(_ unit: String) -> String { unit == "원" ? "입금" : "더하기" }
     static func outLabel(_ unit: String) -> String { unit == "원" ? "출금" : "빼기" }
 

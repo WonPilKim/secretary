@@ -50,6 +50,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,11 +88,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.malbiseo.app
+import com.malbiseo.data.Goal
+import com.malbiseo.data.GoalLog
 import com.malbiseo.data.Schedule
 import com.malbiseo.reminder.ReminderScheduler
 import com.malbiseo.speech.rememberSpeechController
 import com.malbiseo.speech.rememberWithMicPermission
 import com.malbiseo.ui.common.AppCard
+import com.malbiseo.ui.goal.GoalDayRow
+import com.malbiseo.ui.goal.GoalLogic
+import com.malbiseo.ui.goal.GoalMonthSummary
 import com.malbiseo.ui.common.ConfirmDialog
 import com.malbiseo.ui.common.EmptyState
 import com.malbiseo.ui.common.ScreenHeader
@@ -120,9 +126,14 @@ private fun monthOf(key: Int): YearMonth = YearMonth.of(key / 12, key % 12 + 1)
 // ───────────────────────── 캘린더 + 선택한 날의 일정 ─────────────────────────
 
 @Composable
-fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit) {
+fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit, onOpenGoal: (Long) -> Unit = {}) {
     val context = LocalContext.current
     val dao = LocalUserData.current.schedules
+    val goalRepo = LocalUserData.current.goals
+    val goals by remember { goalRepo.all() }.collectAsState(initial = emptyList())
+    val goalLogs by remember { goalRepo.allLogs() }.collectAsState(initial = emptyList())
+    // 달력 위 [일정 | 목표] 보기
+    var goalView by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val today = LocalDate.now()
 
@@ -136,6 +147,14 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit) {
     }.collectAsState(initial = emptyList())
     val itemsByDay = remember(monthItems) { monthItems.sortedBy { it.startAt }.groupBy { it.startAt.toLocalDate() } }
     val dayItems = remember(monthItems, selectedDay) { monthItems.filter { it.startAt.toLocalDate() == selected } }
+    val goalById = remember(goals) { goals.associateBy { it.id } }
+    // 날짜별 목표 기록 (지운 목표의 기록, 빈 기록은 빼고)
+    val goalDays = remember(goals, goalLogs) {
+        goalLogs.filter { l -> goalById[l.goalId]?.let { GoalLogic.hasRecord(it, l) } == true }
+            .groupBy { LocalDate.parse(it.date) }
+    }
+    val dayGoals = goalDays[selected].orEmpty().sortedBy { l -> goals.indexOfFirst { it.id == l.goalId } }
+    val goalStart = remember(goals) { goals.minOfOrNull { GoalLogic.startDay(it) } }
 
     fun moveMonth(delta: Int) {
         monthKey += delta
@@ -155,8 +174,16 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit) {
                 }
             }
 
+            if (goals.isNotEmpty()) {
+                Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !goalView, onClick = { goalView = false }, label = { Text("일정") })
+                    FilterChip(selected = goalView, onClick = { goalView = true }, label = { Text("목표") })
+                }
+            }
             AppCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
                 MonthCalendar(
+                    goalView = goalView,
+                    goalCell = { date -> goalCell(date, goalDays[date].orEmpty(), goalById, today, goalStart) },
                     month = month,
                     selected = selected,
                     today = today,
@@ -183,7 +210,7 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit) {
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                if (dayItems.isNotEmpty()) {
+                if (!goalView && dayItems.isNotEmpty()) {
                     Text(
                         "${dayItems.count { it.done }}/${dayItems.size} 완료",
                         style = MaterialTheme.typography.labelMedium,
@@ -198,7 +225,28 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit) {
                 }
             }
 
-            if (dayItems.isEmpty()) {
+            if (goalView) {
+                val ledgerGoals = goals.filter { GoalLogic.isLedger(it) && it.unit == "원" }
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item {
+                        Text("+ 입금 · − 출금 · ✓ 매일 체크 · · 기록 없음", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (dayGoals.isEmpty()) {
+                        item { Text("이 날은 목표 기록이 없어요.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    items(dayGoals, key = { "g" + it.docId }) { l ->
+                        goalById[l.goalId]?.let { g -> GoalDayRow(g, l, onClick = { onOpenGoal(g.id) }) }
+                    }
+                    items(ledgerGoals, key = { "m" + it.id }) { g ->
+                        GoalMonthSummary(g, goalLogs, month, onClick = { onOpenGoal(g.id) })
+                    }
+                }
+            } else if (dayItems.isEmpty() && dayGoals.isEmpty()) {
                 EmptyState(
                     icon = Icons.Filled.EventAvailable,
                     title = "일정이 없어요",
@@ -211,6 +259,9 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit) {
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (dayItems.isEmpty()) {
+                        item { Text("일정이 없어요.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
                     items(dayItems, key = { it.id }) { s ->
                         ScheduleRow(
                             s,
@@ -226,6 +277,12 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit) {
                             },
                         )
                     }
+                    if (dayGoals.isNotEmpty()) {
+                        item { Text("🚩 목표 기록", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp)) }
+                        items(dayGoals, key = { "g" + it.docId }) { l ->
+                            goalById[l.goalId]?.let { g -> GoalDayRow(g, l, onClick = { onOpenGoal(g.id) }) }
+                        }
+                    }
                 }
             }
         }
@@ -240,6 +297,8 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit) {
 
 @Composable
 private fun MonthCalendar(
+    goalView: Boolean,
+    goalCell: (LocalDate) -> GoalCell?,
     month: YearMonth,
     selected: LocalDate,
     today: LocalDate,
@@ -319,6 +378,8 @@ private fun MonthCalendar(
                                         isToday = date == today,
                                         items = itemsByDay[date].orEmpty(),
                                         holiday = Holidays.of(date)?.first,
+                                        goalView = goalView,
+                                        goal = goalCell(date),
                                         onClick = { onSelect(date) },
                                     )
                                 }
@@ -338,10 +399,13 @@ private fun DayCell(
     isToday: Boolean,
     items: List<Schedule>,
     holiday: String?,
+    goalView: Boolean,
+    goal: GoalCell?,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val dow = date.dayOfWeek.value % 7
+    Box(Modifier.fillMaxSize()) {
     // 날짜 아래에 일정 제목을 최대 2개, 더 있으면 "+N"
     Column(
         Modifier
@@ -386,6 +450,18 @@ private fun DayCell(
                 color = SundayColor,
             )
         }
+        if (goalView) {
+            goal?.money?.let { v ->
+                Text(GoalLogic.compact(v), fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    color = if (v < 0) Color(0xFFE11D48) else Color(0xFF2563EB), modifier = Modifier.padding(top = 2.dp))
+            }
+            if (goal?.checked == true) Text("✓", fontSize = 10.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF16A34A))
+            if (goal?.other == true && goal.money == null && !goal.checked) {
+                Text("•", fontSize = 11.sp, lineHeight = 11.sp, color = colors.primary)
+            }
+            if (goal?.empty == true) Text("·", fontSize = 11.sp, lineHeight = 11.sp, color = colors.outline)
+            return@Column
+        }
         val shown = if (holiday != null) 1 else 2
         items.take(shown).forEach { s ->
             Text(
@@ -414,6 +490,42 @@ private fun DayCell(
             )
         }
     }
+    // 일정 보기에서는 목표를 기록한 날에 작은 깃발
+    if (!goalView && goal?.recorded == true) {
+        Text("🚩", fontSize = 8.sp, lineHeight = 9.sp, modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 3.dp))
+    }
+    }
+}
+
+/** 달력 칸에 보일 목표 요약 */
+private data class GoalCell(
+    /** 저축(원) 목표들의 그날 합계 */
+    val money: Double?,
+    /** 매일 체크를 한 날 */
+    val checked: Boolean,
+    /** 그 밖의 기록 (체중 등) */
+    val other: Boolean,
+    /** 지난날인데 아무 기록이 없음 */
+    val empty: Boolean,
+) {
+    val recorded get() = money != null || checked || other
+}
+
+private fun goalCell(date: LocalDate, logs: List<GoalLog>, goals: Map<Long, Goal>, today: LocalDate, start: Long?): GoalCell? {
+    if (start == null) return null
+    var money: Double? = null
+    var checked = false
+    var other = false
+    logs.forEach { l ->
+        val g = goals[l.goalId] ?: return@forEach
+        when {
+            g.isHabit -> if (l.done) checked = true
+            GoalLogic.isLedger(g) && g.unit == "원" -> money = (money ?: 0.0) + l.items.sumOf { it.amount }
+            else -> other = true
+        }
+    }
+    val empty = money == null && !checked && !other && !date.isAfter(today) && date.toEpochDay() >= start
+    return GoalCell(money, checked, other, empty)
 }
 
 @Composable
