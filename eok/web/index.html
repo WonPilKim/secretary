@@ -18,12 +18,23 @@
         <p id="today-note"></p>
         <p class="answer" id="tomorrow"></p>
         <p class="note" id="cycle"></p>
-        <form id="spend">
-          <label>쓴 돈 (원)<input id="spend-amount" type="number" inputmode="numeric" min="1" max="100000000" step="1" required></label>
-          <label>메모 (선택)<input id="spend-memo" maxlength="30" autocomplete="off"></label>
-          <button>지출 기록</button>
-        </form>
-        <details><summary>이번 달 지출 보기</summary><ul class="records" id="spends"></ul></details>
+        <div class="calendar">
+          <div class="month"><button type="button" id="prev" aria-label="이전 달">‹</button><h2 id="month" aria-live="polite"></h2><button type="button" id="next" aria-label="다음 달">›</button></div>
+          <div class="week" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
+          <div class="week" id="days"></div>
+          <p class="note" id="month-total"></p>
+          <p class="note">흐린 금액은 앞으로 하루에 쓸 수 있는 예상 금액, 빨간 금액은 예산을 넘긴 날입니다.</p>
+        </div>
+        <div id="day">
+          <h2 id="day-title"></h2>
+          <p id="day-note"></p>
+          <ul class="records" id="spends"></ul>
+          <form id="spend">
+            <label>쓴 돈 (원)<input id="spend-amount" type="number" inputmode="numeric" min="1" max="100000000" step="1" required></label>
+            <label>메모 (선택)<input id="spend-memo" maxlength="30" autocomplete="off"></label>
+            <button>지출 기록</button>
+          </form>
+        </div>
       </div>
 
       <h2 id="goal-title"></h2>

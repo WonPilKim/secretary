@@ -38,8 +38,8 @@ const short = date => `${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}�
 function el(tag, text, props) { return Object.assign(document.createElement(tag), text == null ? {} : { textContent: text }, props); }
 function num(input) { return Math.min(Math.max(Number(input.value) || 0, 0), Number(input.max)); }
 
-function rows(list, from) {
-  return list.map((x, i) => [x, i]).filter(([x]) => x.date >= from).reverse().map(([x, i]) => {
+function rows(list, date) {
+  return list.map((x, i) => [x, i]).filter(([x]) => !date || x.date === date).reverse().map(([x, i]) => {
     const li = el('li', `${short(x.date)}  ${exact(x.amount)}${x.memo ? '  ' + x.memo : ''}`);
     li.append(el('button', '삭제', { type: 'button', ariaLabel: `${short(x.date)} ${exact(x.amount)} 삭제`, onclick() { list.splice(i, 1); save(); draw(); } }));
     return li;
@@ -69,7 +69,7 @@ function draw() {
   $('cycle').textContent = r.left >= 0
     ? `다음 월급날 ${short(r.cycle.end)}까지 ${r.daysLeft}일, 생활비 ${exact(r.left)} 남음`
     : `다음 월급날 ${short(r.cycle.end)}까지 ${r.daysLeft}일, 생활비를 ${exact(-r.left)} 넘게 썼습니다`;
-  $('spends').replaceChildren(...rows(state.spends, r.cycle.start));
+  drawCalendar();
 
   $('goal-title').textContent = `${won(state.goal)}까지`;
   $('bar').setAttribute('aria-label', '목표 달성률');
@@ -80,8 +80,52 @@ function draw() {
   $('saving').textContent = r.total >= state.goal ? '목표 금액을 모두 모았습니다!'
     : r.savedNow >= r.saving ? `이번 달 저축 ${won(r.saving)}을 채웠습니다.`
     : `이번 달 저축할 돈 ${exact(r.saving - r.savedNow)}`;
-  $('saves').replaceChildren(...rows(state.saves, ''));
+  $('saves').replaceChildren(...rows(state.saves));
 }
+
+let selected = today(), view = selected.slice(0, 7), lastDay = selected;
+// 달력 칸에 들어가도록 줄인 금액
+const compact = n => n < 100000 ? n.toLocaleString() : (Math.round(n / (n < 1e7 ? 1000 : MAN)) / (n < 1e7 ? 10 : 1)).toLocaleString() + '만';
+
+function drawCalendar() {
+  const [y, m] = view.split('-').map(Number), now = today();
+  const list = Budget.month(state, y, m - 1, now);
+  $('month').textContent = `${y}년 ${m}월`;
+  $('month-total').textContent = `이 달에 쓴 돈 ${exact(list.reduce((t, d) => t + d.spent, 0))}`;
+  const hadFocus = $('days').contains(document.activeElement);
+  $('days').replaceChildren(...list.map((d, i) => {
+    const b = el('button', null, { type: 'button', onclick() { selected = d.date; drawCalendar(); } });
+    const info = [short(d.date), d.payday && '월급날', d.recorded && `지출 ${exact(d.spent)}`, d.over && '예산 초과',
+      d.saved && `저축 ${exact(d.saved)}`, d.expected !== null && `예상 예산 ${exact(d.expected)}`];
+    b.ariaLabel = info.filter(Boolean).join(', ');
+    b.setAttribute('aria-pressed', d.date === selected);
+    if (d.date === now) b.setAttribute('aria-current', 'date');
+    if (i === 0) b.style.gridColumnStart = new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 1;
+    b.append(el('b', i + 1), el('span', d.recorded ? compact(d.spent) : d.expected !== null ? compact(d.expected) : '',
+      { className: d.over ? 'over' : d.recorded ? '' : 'expected' }));
+    if (d.payday || d.saved) b.append(el('span', d.payday ? '월급' : '저축', { className: 'tag' }));
+    return b;
+  }));
+  if (hadFocus) $('days').querySelector('[aria-pressed=true]')?.focus();
+
+  const day = list.find(d => d.date === selected);
+  $('day').hidden = !day;
+  if (!day) return;
+  $('day-title').textContent = short(selected) + (selected === now ? ' (오늘)' : '') + (day.payday ? ' 월급날' : '');
+  $('day-note').textContent = day.future ? (day.expected !== null ? `지금 멈추면 ${exact(day.expected)}까지 쓸 수 있어요.` : '다음 월급을 받으면 예산이 정해집니다.')
+    : [day.recorded ? `지출 ${exact(day.spent)}${day.over ? ', 그날 예산을 넘었어요' : ''}` : '기록한 지출이 없습니다.',
+      day.saved && `저축 ${exact(day.saved)}`, selected < state.since && '계획을 시작하기 전이라 예산에는 반영되지 않습니다.'].filter(Boolean).join(' · ');
+  $('spends').replaceChildren(...rows(state.spends, selected));
+  $('spend').hidden = day.future;
+}
+function moveMonth(step) {
+  const [y, m] = view.split('-').map(Number);
+  view = new Date(Date.UTC(y, m - 1 + step, 1)).toISOString().slice(0, 7);
+  selected = view === today().slice(0, 7) ? today() : view + '-01';
+  drawCalendar();
+}
+$('prev').onclick = () => moveMonth(-1);
+$('next').onclick = () => moveMonth(1);
 
 // 입력 중인 값으로 하루 예산을 미리 보여준다.
 function readPlan() {
@@ -109,7 +153,7 @@ $('plan').onsubmit = e => {
 };
 $('spend').onsubmit = e => {
   e.preventDefault();
-  state.spends.push({ date: today(), amount: Math.round(num($('spend-amount'))), memo: $('spend-memo').value.trim() });
+  state.spends.push({ date: selected, amount: Math.round(num($('spend-amount'))), memo: $('spend-memo').value.trim() });
   save(); e.target.reset(); draw();
 };
 $('add').onsubmit = e => {
@@ -117,7 +161,10 @@ $('add').onsubmit = e => {
   state.saves.push({ date: today(), amount: Math.round(num($('add-amount')) * MAN) });
   save(); e.target.reset(); draw();
 };
-document.addEventListener('visibilitychange', () => { if (!document.hidden) draw(); }); // 날짜가 바뀐 채 다시 열 때
+document.addEventListener('visibilitychange', () => { if (document.hidden) return;
+  if (today() !== lastDay) { lastDay = selected = today(); view = selected.slice(0, 7); }
+  draw();
+}); // 날짜가 바뀐 채 다시 열 때
 
 async function scheduleReminder(on) {
   await notifications.cancel({ notifications: [{ id: 1 }] });

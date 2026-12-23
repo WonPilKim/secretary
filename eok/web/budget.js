@@ -17,6 +17,23 @@
     return { start: paydayOf(y, m + shift, payday), end: paydayOf(y, m + shift + 1, payday) };
   }
 
+  // 달력 한 달치. m은 0~11. 지난 날은 쓴 돈, 이번 주기의 남은 날은 예상 예산을 담는다.
+  function month(p, y, m, today) {
+    const now = plan(p, today), last = parts(str(y, m + 1, 0))[2];
+    return Array.from({ length: last }, (_, i) => {
+      const date = str(y, m, i + 1), future = date > today;
+      const list = p.spends.filter(x => x.date === date), spent = sum(list);
+      const counted = !future && date >= p.since; // 계획을 시작하기 전 날은 예산과 비교하지 않는다
+      return {
+        date, spent, future, recorded: list.length > 0,
+        saved: sum(p.saves.filter(x => x.date === date)),
+        payday: date === paydayOf(y, m, p.payday),
+        over: counted && spent > plan(p, date).todayBudget,
+        expected: future && date < now.cycle.end ? now.tomorrow : null,
+      };
+    });
+  }
+
   // 한 번에 저축할 돈. 실제로 이체하기 쉽게 만원 단위로 올린다.
   const perPayment = (money, times) => Math.ceil(Math.max(0, money) / times / 10000) * 10000;
 
@@ -67,6 +84,6 @@
     return null;
   }
 
-  const api = { cycleOf, plan, savingFor, dailyFor, minYears };
+  const api = { cycleOf, plan, month, savingFor, dailyFor, minYears };
   if (typeof module !== 'undefined') module.exports = api; else root.Budget = api;
 })(this);

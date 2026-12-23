@@ -5,9 +5,9 @@ setTimeout(async () => {
     const before = state.salary;
     $('salary').value = 300;
     $('plan').requestSubmit();
-    await scheduleReminder(true);
-    const list = (await notifications.getPending()).notifications;
-    result = `native=${!!native};before=${before};reminders=${list.length};budget=${$('today-left').textContent !== ''}`;
+    // 알림 예약은 허용 창에서 사람을 기다리므로 플러그인 연결만 확인한다. 실제 알림은 기기에서 확인.
+    const permission = (await notifications.checkPermissions()).display;
+    result = `native=${!!native};before=${before};permission=${permission};budget=${$('today-left').textContent !== ''};calendar=${$('days').children.length >= 28}`;
   } catch (e) { result = 'error=' + (e.message || e); }
   fetch('http://localhost:8000/api/products?kind=none&report=' + encodeURIComponent(result));
 }, 2000);

@@ -44,9 +44,9 @@ jobs:
             xcrun simctl terminate "$ID" com.example.eok
           done
           cat server.log
-          # 재실행하면 앞서 입력한 월급 300만원이 남아 있고, 알림은 한 건만 예약되어야 한다
-          grep -q 'native%3Dtrue%3Bbefore%3D0%3Breminders%3D1%3Bbudget%3Dtrue' server.log
-          grep -q 'native%3Dtrue%3Bbefore%3D3000000%3Breminders%3D1%3Bbudget%3Dtrue' server.log
+          # 재실행하면 앞서 입력한 월급 300만원이 남아 있어야 한다
+          grep -q 'native%3Dtrue%3Bbefore%3D0%3Bpermission%3Dprompt%3Bbudget%3Dtrue%3Bcalendar%3Dtrue' server.log
+          grep -q 'native%3Dtrue%3Bbefore%3D3000000%3Bpermission%3Dprompt%3Bbudget%3Dtrue%3Bcalendar%3Dtrue' server.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

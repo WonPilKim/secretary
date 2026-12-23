@@ -45,3 +45,12 @@ test('월급이 모자라면 예산은 0', () => {
 test('목표 금액을 바꾸면 저축액도 바뀐다', () => {
   assert.equal(B.plan({ ...base, goal: 5e7 }, '2026-12-25').saving, 840000);
 });
+test('달력: 지난 날은 지출, 남은 날은 예상 예산', () => {
+  const p = { ...base, spends: [{ date: '2026-12-20', amount: 90000 }, { date: '2026-12-25', amount: 50000 }, { date: '2026-12-26', amount: 1000 }] };
+  const dec = B.month(p, 2026, 11, '2026-12-26'), jan = B.month(p, 2027, 0, '2026-12-26');
+  assert.equal(dec.length, 31);
+  assert.deepEqual([dec[19].spent, dec[19].over], [90000, false]);  // 계획 시작 전
+  assert.deepEqual([dec[24].payday, dec[24].over, dec[25].over], [true, true, false]);
+  assert.equal(dec[26].expected, B.plan(p, '2026-12-26').tomorrow);
+  assert.ok(jan[23].expected !== null && jan[24].expected === null); // 다음 월급날부터는 미정
+});
