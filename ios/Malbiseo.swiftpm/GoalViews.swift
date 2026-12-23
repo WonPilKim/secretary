@@ -298,10 +298,8 @@ struct GoalDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } }
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button { askDeleteGoal = true } label: { Image(systemName: "trash") }
-                        .accessibilityLabel("목표 삭제")
-                        .disabled(goal == nil)
+                // 삭제는 화면 맨 아래로 뺐다. iOS 26에서 위쪽 버튼 두 개가 한 덩어리로 묶여 '수정'을 눌러도 삭제가 눌리는 일이 있었다
+                ToolbarItem(placement: .primaryAction) {
                     Button("수정") { showEdit = true }.disabled(goal == nil)
                 }
             }
@@ -476,6 +474,15 @@ struct GoalDetailView: View {
                 }
                 }
                 }
+
+                // 목표 삭제 (실수로 눌리지 않게 맨 아래에 따로 둔다)
+                Button(role: .destructive) { askDeleteGoal = true } label: {
+                    Label("이 목표 삭제", systemImage: "trash")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                }
+                .buttonStyle(.bordered).tint(.red)
+                .padding(.top, 24)
             }
             .padding(16)
             .frame(maxWidth: 700)
