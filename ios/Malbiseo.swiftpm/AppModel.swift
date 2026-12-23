@@ -284,10 +284,38 @@ final class AppModel: ObservableObject {
     /// 숫자 기록: 쌓아가기(저축)는 오늘 값에 더하고, 현재 값(체중)은 오늘 값으로 바꾼다
     @discardableResult
     func recordNumber(_ g: Goal, input: Double, note: String? = nil) async -> GoalLog? {
+        if g.cumulative { return await addEntry(g, date: GoalLogic.todayKey(), amount: input, note: note ?? "") }
         let old = todayLog(g)
-        let v = g.cumulative ? (old?.value ?? 0) + input : input
+        let v = input
         let log = GoalLog(goalId: g.id, date: GoalLogic.todayKey(), value: v, done: true, note: note ?? old?.note ?? "")
         return await storeLog(log) ? log : nil
+    }
+
+    /// 가계부에 한 줄 더하기 (amount: + 입금, − 출금). date 는 yyyy-MM-dd, 지난 날짜도 된다
+    @discardableResult
+    func addEntry(_ g: Goal, date: String, amount: Double, note: String) async -> GoalLog? {
+        let old = goalLogs.first { $0.goalId == g.id && $0.date == date }
+        let entries = (old?.items ?? []) + [GoalEntry(amount: amount, note: note.trimmingCharacters(in: .whitespaces))]
+        let log = GoalLog(goalId: g.id, date: date, value: entries.reduce(0) { $0 + $1.amount }, done: true, note: "",
+                          entries: entries)
+        return await storeLog(log) ? log : nil
+    }
+
+    /// 가계부 한 줄 지우기. 그날 내역이 다 없어지면 그날 기록도 지운다
+    func removeEntry(_ log: GoalLog, at index: Int) async {
+        var entries = log.items
+        guard entries.indices.contains(index) else { return }
+        entries.remove(at: index)
+        if entries.isEmpty {
+            await deleteGoalLog(log)
+            return
+        }
+        var l = log
+        l.entries = entries
+        l.value = entries.reduce(0) { $0 + $1.amount }
+        l.note = ""
+        l.updatedAt = Date()
+        _ = await storeLog(l)
     }
 
     /// 매일 체크: 오늘 했어요 / 취소

@@ -168,6 +168,64 @@ enum GoalLogic {
         return t
     }
 
+    // ── 가계부 (쌓아가기 목표) ──
+
+    /// 입금·출금으로 적는 목표인지
+    static func isLedger(_ g: Goal) -> Bool { !g.isHabit && g.cumulative }
+
+    /// 목표를 만든 날 (epochDay)
+    static func startDay(_ g: Goal) -> Int64 { epochDay(g.createdAt) }
+
+    private static func totalDays(_ g: Goal) -> Int64 { max(1, g.endEpochDay - startDay(g) + 1) }
+
+    /// 하루 기준 = 목표 ÷ 기간 (원은 100원 단위로 올림). 기한이 없으면 nil
+    static func dailyBase(_ g: Goal) -> Double? {
+        guard isLedger(g), g.endEpochDay >= 0, g.target > 0 else { return nil }
+        let raw = g.target / Double(totalDays(g))
+        return g.unit == "원" ? (raw / 100).rounded(.up) * 100 : (raw * 10).rounded(.up) / 10
+    }
+
+    /// 오늘이 목표 며칠째인지 (1부터)
+    static func dayNumber(_ g: Goal) -> Int64 {
+        min(max(1, epochDay(Date()) - startDay(g) + 1), totalDays(g))
+    }
+
+    /// 오늘까지 계획한 누적 값
+    static func planned(_ g: Goal) -> Double? {
+        dailyBase(g).map { min(g.target, $0 * Double(dayNumber(g))) }
+    }
+
+    private static func verb(_ g: Goal) -> String { g.unit == "원" ? "모았어요" : "했어요" }
+
+    /// "👍 계획보다 41만 6,000원 앞서 있어요"
+    static func planText(_ g: Goal, _ p: Progress) -> String? {
+        guard let plan = planned(g) else { return nil }
+        let diff = p.current - plan
+        if diff > 0 { return "👍 계획보다 \(amount(diff, g.unit)) 앞서 있어요" }
+        if diff < 0 { return "계획보다 \(amount(-diff, g.unit)) 뒤처져 있어요" }
+        return "계획대로 가고 있어요 👍"
+    }
+
+    /// 그날 합계를 기준과 비교: "기준보다 1만 3,200원 더 모았어요 🎉"
+    static func dayCompare(_ g: Goal, _ sum: Double) -> String? {
+        guard let base = dailyBase(g) else { return nil }
+        let diff = sum - base
+        if diff > 0 { return "기준보다 \(amount(diff, g.unit)) 더 \(verb(g)) 🎉" }
+        if diff == 0 { return "기준만큼 \(verb(g)) 👍" }
+        if sum > 0 { return "기준까지 \(amount(-diff, g.unit)) 남았어요" }
+        return "기준보다 \(amount(-diff, g.unit)) 부족해요"
+    }
+
+    /// 가계부 숫자: +150,000원 / −50,000원 / +3.5km
+    static func signed(_ v: Double, _ unit: String) -> String {
+        let sign = v > 0 ? "+" : (v < 0 ? "−" : "±")
+        let body = unit == "원" ? formatInput(String(Int64(abs(v).rounded()))) + "원" : amount(abs(v), unit)
+        return sign + body
+    }
+
+    static func inLabel(_ unit: String) -> String { unit == "원" ? "입금" : "더하기" }
+    static func outLabel(_ unit: String) -> String { unit == "원" ? "출금" : "빼기" }
+
     // ── 단위별 입력 문구 ──
 
     /// 목표 칸 제목: 원이면 "얼마를 모으시겠어요?", kg면 "목표 체중을 입력하세요"

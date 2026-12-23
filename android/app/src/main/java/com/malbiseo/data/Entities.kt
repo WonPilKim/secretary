@@ -82,6 +82,22 @@ data class GoalLog(
     val done: Boolean = false,
     val note: String = "",
     val updatedAt: Long = System.currentTimeMillis(),
+    /** 쌓아가기 목표의 가계부: 그날 입금(+)·출금(−) 내역. [value] 는 이 합계 */
+    val entries: List<GoalEntry> = emptyList(),
 ) {
     val docId get() = "${goalId}_$date"
+
+    /** 가계부 내역. 예전 기록(내역 없이 합계만 있던 것)은 입금 1건으로 본다 */
+    val items: List<GoalEntry>
+        get() = entries.ifEmpty {
+            val v = value
+            if (v != null && v != 0.0) listOf(GoalEntry(v, note, updatedAt)) else emptyList()
+        }
 }
+
+/** 가계부 한 줄: amount 가 + 면 입금, − 면 출금 */
+data class GoalEntry(
+    val amount: Double,
+    val note: String = "",
+    val at: Long = System.currentTimeMillis(),
+)

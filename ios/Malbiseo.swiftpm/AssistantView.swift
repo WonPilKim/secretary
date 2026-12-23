@@ -529,6 +529,15 @@ struct AssistantView: View {
     private static let notDone = "(안\\s*했|못\\s*했|실패|안\\s*지켰|못\\s*지켰)"
     private static let moneyWord = "(저축|저금|모았|모음|모아|입금|넣었|적금|벌었|아꼈)"
     private static let weightWord = "(kg|키로|킬로|체중|몸무게)"
+    private static let withdrawWord = "(뺐|뺌|빼서|빼 ?썼|출금|인출|꺼냈|꺼내|찾아 ?썼)"
+
+    /// "병원비로 3만 원 뺐어" 에서 "병원비"
+    private static func entryNote(_ cmd: String) -> String {
+        guard let re = try? NSRegularExpression(pattern: "^\\s*(?:오늘\\s*)?([^\\d\\s]{1,15}?)(?:으로|로)\\s+\\d"),
+              let m = re.firstMatch(in: cmd, range: NSRange(cmd.startIndex..., in: cmd)),
+              let r = Range(m.range(at: 1), in: cmd) else { return "" }
+        return String(cmd[r].prefix(20))
+    }
     private static let goalNoise: Set<String> = ["목표", "매일", "하루", "안에", "동안", "까지", "이내", "꾸준히", "나는", "난", "올해", "내년", "되기", "만들기"]
 
     private func goalCommand(_ cmd: String) async -> String? {
@@ -550,6 +559,7 @@ struct AssistantView: View {
             for g in goals {
                 let p = GoalLogic.progress(g, model.goalLogs)
                 t += "\n• \(g.title): \(GoalLogic.summary(g, p))" + (p.loggedToday ? " ✓" : " (오늘 기록 전)")
+                if let plan = GoalLogic.planText(g, p) { t += "\n   \(plan)" }
             }
             return t
         }
@@ -580,6 +590,22 @@ struct AssistantView: View {
         if g.isHabit {
             guard await model.setHabit(g, done: true) else { return "기록하지 못했어요. 잠시 후 다시 시도해 주세요." }
         } else {
+            if GoalLogic.isLedger(g) {
+                // "병원비로 3만 원 뺐어" → 출금 −3만 원, 메모 "병원비"
+                let withdraw = matches(cmd, Self.withdrawWord)
+                let note = Self.entryNote(cmd)
+                guard let log = await model.addEntry(g, date: GoalLogic.todayKey(), amount: (num ?? 0) * (withdraw ? -1 : 1), note: note)
+                else { return "기록하지 못했어요. 잠시 후 다시 시도해 주세요." }
+                let p = GoalLogic.progress(g, model.goalLogs)
+                let tail = (GoalLogic.remaining(g, p).map { "\n\($0)" } ?? "") + (GoalLogic.pace(g, p).map { "\n💡 \($0)" } ?? "")
+                let sum = log.items.reduce(0) { $0 + $1.amount }
+                let what = withdraw
+                    ? "−\(GoalLogic.amount(num ?? 0, g.unit)) \(GoalLogic.outLabel(g.unit))\(note.isEmpty ? "" : "(\(note))")으로 적었어요."
+                    : "+\(GoalLogic.amount(num ?? 0, g.unit)) \(GoalLogic.inLabel(g.unit))했어요."
+                let today = "오늘 합계 \(GoalLogic.signed(sum, g.unit))" + (GoalLogic.dayCompare(g, sum).map { " · \($0)" } ?? "")
+                let plan = GoalLogic.planText(g, p).map { "\n\($0)" } ?? ""
+                return "\"\(g.title)\"에 \(what)\n\(today)\n지금까지 \(GoalLogic.summary(g, p))\(plan)\(tail)"
+            }
             guard await model.recordNumber(g, input: num ?? 0) != nil else { return "기록하지 못했어요. 잠시 후 다시 시도해 주세요." }
         }
         let p = GoalLogic.progress(g, model.goalLogs)
@@ -597,7 +623,7 @@ struct AssistantView: View {
         for kw in goalKeywords(g.title) where compact.localizedCaseInsensitiveContains(kw) { score += 2 }
         switch g.unit {
         case "원":
-            if matches(cmd, Self.moneyWord) { score += 2 }
+            if matches(cmd, Self.moneyWord) || (matches(cmd, Self.withdrawWord) && !matches(cmd, Self.weightWord)) { score += 2 }
             if num != nil && matches(cmd, "\\d\\s*(억|만|천|백)?\\s*원") { score += 1 }
         case "kg":
             if matches(cmd, Self.weightWord) { score += 2 }

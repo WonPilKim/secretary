@@ -2,6 +2,7 @@ package com.malbiseo.ui.goal
 
 import android.content.Context
 import com.malbiseo.data.Goal
+import com.malbiseo.data.GoalEntry
 import com.malbiseo.data.GoalLog
 import com.malbiseo.data.GoalRepository
 import com.malbiseo.reminder.GoalReminder
@@ -149,6 +150,72 @@ object GoalLogic {
      * 쌓아가기: "남은 731일 동안 하루 13만 6,800 원씩 모으면 돼요 (한 달 약 411만 원)"
      * 현재 값(체중): "남은 180일 동안 일주일에 0.3kg씩 줄이면 돼요"
      */
+    // ── 가계부 (쌓아가기 목표) ──
+
+    /** 입금·출금으로 적는 목표인지 */
+    fun isLedger(g: Goal): Boolean = !g.isHabit && g.cumulative
+
+    /** 목표를 만든 날 (epochDay) */
+    fun startDay(g: Goal): Long =
+        if (g.createdAt <= 0L) LocalDate.now().toEpochDay()
+        else java.time.Instant.ofEpochMilli(g.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay()
+
+    private fun totalDays(g: Goal): Long = (g.endEpochDay - startDay(g) + 1).coerceAtLeast(1)
+
+    /** 하루 기준 = 목표 ÷ 기간 (원은 100원 단위로 올림). 기한이 없으면 null */
+    fun dailyBase(g: Goal): Double? {
+        if (!isLedger(g) || g.endEpochDay < 0 || g.target <= 0) return null
+        val raw = g.target / totalDays(g)
+        return if (g.unit == "원") kotlin.math.ceil(raw / 100) * 100 else kotlin.math.ceil(raw * 10) / 10
+    }
+
+    /** 오늘이 목표 며칠째인지 (1부터) */
+    fun dayNumber(g: Goal): Long =
+        (LocalDate.now().toEpochDay() - startDay(g) + 1).coerceIn(1, totalDays(g))
+
+    /** 오늘까지 계획한 누적 값 */
+    fun planned(g: Goal): Double? = dailyBase(g)?.let { minOf(g.target, it * dayNumber(g)) }
+
+    private fun verb(g: Goal) = if (g.unit == "원") "모았어요" else "했어요"
+
+    /** "👍 계획보다 41만 6,000원 앞서 있어요" */
+    fun planText(g: Goal, p: Progress): String? {
+        val plan = planned(g) ?: return null
+        val diff = p.current - plan
+        return when {
+            diff > 0 -> "👍 계획보다 ${amount(diff, g.unit)} 앞서 있어요"
+            diff < 0 -> "계획보다 ${amount(-diff, g.unit)} 뒤처져 있어요"
+            else -> "계획대로 가고 있어요 👍"
+        }
+    }
+
+    /** 그날 합계를 기준과 비교: "기준보다 1만 3,200원 더 모았어요 🎉" */
+    fun dayCompare(g: Goal, sum: Double): String? {
+        val base = dailyBase(g) ?: return null
+        val diff = sum - base
+        return when {
+            diff > 0 -> "기준보다 ${amount(diff, g.unit)} 더 ${verb(g)} 🎉"
+            diff == 0.0 -> "기준만큼 ${verb(g)} 👍"
+            sum > 0 -> "기준까지 ${amount(-diff, g.unit)} 남았어요"
+            else -> "기준보다 ${amount(-diff, g.unit)} 부족해요"
+        }
+    }
+
+    /** 가계부 숫자: +150,000원 / −50,000원 / +3.5km */
+    fun signed(v: Double, unit: String): String {
+        val sign = when {
+            v > 0 -> "+"
+            v < 0 -> "−"
+            else -> "±"
+        }
+        val body = if (unit == "원") formatInput(abs(v).roundToLong().toString()) + "원" else amount(abs(v), unit)
+        return sign + body
+    }
+
+    /** 입금·출금 버튼 이름 */
+    fun inLabel(unit: String) = if (unit == "원") "입금" else "더하기"
+    fun outLabel(unit: String) = if (unit == "원") "출금" else "빼기"
+
     // ── 단위별 입력 문구 ──
 
     /** 목표 칸 제목: 원이면 "얼마를 모으시겠어요?", kg면 "목표 체중을 입력하세요" */
@@ -254,11 +321,33 @@ object GoalRecorder {
     fun recordNumber(
         context: Context, repo: GoalRepository, goal: Goal, existing: GoalLog?, input: Double, note: String? = null,
     ): GoalLog {
-        val v = if (goal.cumulative) (existing?.value ?: 0.0) + input else input
+        if (goal.cumulative) return addEntry(context, repo, goal, existing, GoalLogic.today(), input, note.orEmpty())
+        val v = input
         val log = GoalLog(goal.id, GoalLogic.today(), v, done = true, note = note ?: existing?.note.orEmpty())
         repo.setLog(log)
         GoalReminder.schedule(context, goal, loggedToday = true)
         return log
+    }
+
+    /** 가계부에 한 줄 더하기 (amount: + 입금, − 출금). date 는 yyyy-MM-dd, 지난 날짜도 된다 */
+    fun addEntry(
+        context: Context, repo: GoalRepository, goal: Goal, existing: GoalLog?, date: String, amount: Double, note: String,
+    ): GoalLog {
+        val entries = existing?.items.orEmpty() + GoalEntry(amount, note.trim())
+        val log = GoalLog(goal.id, date, entries.sumOf { it.amount }, done = true, entries = entries)
+        repo.setLog(log)
+        if (date == GoalLogic.today()) GoalReminder.schedule(context, goal, loggedToday = true)
+        return log
+    }
+
+    /** 가계부 한 줄 지우기. 그날 내역이 다 없어지면 그날 기록도 지운다 */
+    fun removeEntry(context: Context, repo: GoalRepository, goal: Goal, log: GoalLog, index: Int) {
+        val entries = log.items.filterIndexed { i, _ -> i != index }
+        if (entries.isEmpty()) {
+            delete(context, repo, goal, log)
+        } else {
+            repo.setLog(log.copy(value = entries.sumOf { it.amount }, entries = entries, note = "", updatedAt = System.currentTimeMillis()))
+        }
     }
 
     /** 매일 체크: 오늘 했어요 / 취소 */

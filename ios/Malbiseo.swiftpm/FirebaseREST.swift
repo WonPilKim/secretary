@@ -84,8 +84,24 @@ struct GoalLog: Identifiable, Codable, Equatable {
     var done: Bool
     var note: String
     var updatedAt: Date = Date()
+    /// 쌓아가기 목표의 가계부: 그날 입금(+)·출금(−) 내역. value 는 이 합계
+    var entries: [GoalEntry]? = nil
 
     var id: String { "\(goalId)_\(date)" }
+
+    /// 가계부 내역. 예전 기록(내역 없이 합계만 있던 것)은 입금 1건으로 본다
+    var items: [GoalEntry] {
+        if let entries, !entries.isEmpty { return entries }
+        if let value, value != 0 { return [GoalEntry(amount: value, note: note, at: updatedAt)] }
+        return []
+    }
+}
+
+/// 가계부 한 줄: amount 가 + 면 입금, − 면 출금
+struct GoalEntry: Codable, Equatable {
+    var amount: Double
+    var note: String = ""
+    var at: Date = Date()
 }
 
 enum FirebaseREST {
@@ -301,8 +317,13 @@ enum FirebaseREST {
             guard !d.isEmpty, f["goalId"] != nil else { return nil }
             let v = f["value"] as? [String: Any]
             let value: Double? = (v == nil || v?["nullValue"] != nil) ? nil : double(v)
+            let raw = ((f["entries"] as? [String: Any])?["arrayValue"] as? [String: Any])?["values"] as? [[String: Any]] ?? []
+            let entries = raw.compactMap { e -> GoalEntry? in
+                guard let m = (e["mapValue"] as? [String: Any])?["fields"] as? [String: Any], m["amount"] != nil else { return nil }
+                return GoalEntry(amount: double(m["amount"]), note: str(m["note"]), at: date(m["at"]))
+            }
             return GoalLog(goalId: String(int(f["goalId"])), date: d, value: value, done: bool(f["done"]),
-                           note: str(f["note"]), updatedAt: date(f["updatedAt"]))
+                           note: str(f["note"]), updatedAt: date(f["updatedAt"]), entries: entries.isEmpty ? nil : entries)
         }
     }
 
@@ -417,6 +438,13 @@ enum FirebaseREST {
                 "done": ["booleanValue": log.done],
                 "note": ["stringValue": log.note],
                 "updatedAt": ["integerValue": ms(log.updatedAt)],
+                "entries": ["arrayValue": ["values": (log.entries ?? []).map { e -> [String: Any] in
+                    ["mapValue": ["fields": [
+                        "amount": ["doubleValue": e.amount],
+                        "note": ["stringValue": e.note],
+                        "at": ["integerValue": ms(e.at)],
+                    ] as [String: Any]]]
+                }]],
             ] as [String: Any],
         ])
     }

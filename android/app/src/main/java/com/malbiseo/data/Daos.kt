@@ -190,10 +190,16 @@ class GoalRepository(private val col: CollectionReference, private val logCol: C
             done = d.getBoolean("done") ?: false,
             note = d.getString("note").orEmpty(),
             updatedAt = d.getLong("updatedAt") ?: 0L,
+            entries = (d.get("entries") as? List<*>).orEmpty().mapNotNull { e ->
+                val m = e as? Map<*, *> ?: return@mapNotNull null
+                val amount = (m["amount"] as? Number)?.toDouble() ?: return@mapNotNull null
+                GoalEntry(amount, m["note"] as? String ?: "", (m["at"] as? Number)?.toLong() ?: 0L)
+            },
         )
     }
     private fun GoalLog.toMap() = mapOf(
         "goalId" to goalId, "date" to date, "value" to value, "done" to done, "note" to note, "updatedAt" to updatedAt,
+        "entries" to entries.map { mapOf("amount" to it.amount, "note" to it.note, "at" to it.at) },
     )
 
     fun all(): Flow<List<Goal>> = col.orderBy("createdAt").listFlow(::from)

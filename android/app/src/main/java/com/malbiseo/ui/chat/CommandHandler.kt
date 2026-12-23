@@ -246,6 +246,7 @@ class CommandHandler(private val data: UserData, context: Context) {
                 val p = GoalLogic.progress(g, data.goals.listLogs(g.id))
                 val today = if (p.loggedToday) " ✓" else " (오늘 기록 전)"
                 sb.append("\n• ${g.title}: ${GoalLogic.summary(g, p)}$today")
+                GoalLogic.planText(g, p)?.let { sb.append("\n   $it") }
             }
             return CommandResult.Reply(sb.toString())
         }
@@ -272,9 +273,15 @@ class CommandHandler(private val data: UserData, context: Context) {
         val todayKey = GoalLogic.today()
         val before = data.goals.listLogs(g.id)
         val existing = before.firstOrNull { it.date == todayKey }
+        // "병원비로 3만 원 뺐어" → 출금 −3만 원, 메모 "병원비"
+        val withdraw = GoalLogic.isLedger(g) && WITHDRAW_WORD.containsMatchIn(cmd)
+        val entryNote = if (GoalLogic.isLedger(g)) ENTRY_NOTE.find(cmd)?.groupValues?.get(1)?.trim()?.take(20).orEmpty() else ""
         val log = if (g.isHabit) {
             GoalRecorder.setHabit(appContext, data.goals, g, existing, done = true)
             GoalLog(g.id, todayKey, null, done = true, note = existing?.note.orEmpty())
+        } else if (GoalLogic.isLedger(g)) {
+            val amount = (num ?: 0.0) * if (withdraw) -1 else 1
+            GoalRecorder.addEntry(appContext, data.goals, g, existing, todayKey, amount, entryNote)
         } else {
             GoalRecorder.recordNumber(appContext, data.goals, g, existing, num ?: 0.0)
         }
@@ -284,8 +291,19 @@ class CommandHandler(private val data: UserData, context: Context) {
         return CommandResult.Reply(
             when {
                 g.isHabit -> "\"${g.title}\" 오늘 완료! 🔥 ${p.streak}일 연속이에요.$tail"
-                g.cumulative -> "\"${g.title}\"에 오늘 +${GoalLogic.amount(num ?: 0.0, g.unit)} 기록했어요.\n" +
-                    "지금까지 ${GoalLogic.summary(g, p)}$tail"
+                g.cumulative -> {
+                    val sum = log.items.sumOf { it.amount }
+                    val what = if (withdraw) {
+                        "−${GoalLogic.amount(num ?: 0.0, g.unit)} ${GoalLogic.outLabel(g.unit)}" +
+                            (if (entryNote.isNotBlank()) "($entryNote)" else "") + "으로 적었어요."
+                    } else {
+                        "+${GoalLogic.amount(num ?: 0.0, g.unit)} ${GoalLogic.inLabel(g.unit)}했어요."
+                    }
+                    val today = "오늘 합계 ${GoalLogic.signed(sum, g.unit)}" +
+                        GoalLogic.dayCompare(g, sum)?.let { " · $it" }.orEmpty()
+                    val plan = GoalLogic.planText(g, p)?.let { "\n$it" }.orEmpty()
+                    "\"${g.title}\"에 $what\n$today\n지금까지 ${GoalLogic.summary(g, p)}$plan$tail"
+                }
                 else -> "\"${g.title}\" 오늘 ${GoalLogic.amount(log.value ?: 0.0, g.unit)} 기록했어요.$tail"
             }
         )
@@ -297,7 +315,7 @@ class CommandHandler(private val data: UserData, context: Context) {
         goalKeywords(g.title).forEach { if (it in compact) score += 2 }
         when (g.unit) {
             "원" -> {
-                if (MONEY_WORD.containsMatchIn(cmd)) score += 2
+                if (MONEY_WORD.containsMatchIn(cmd) || (WITHDRAW_WORD.containsMatchIn(cmd) && !WEIGHT_WORD.containsMatchIn(cmd))) score += 2
                 if (num != null && Regex("\\d\\s*(억|만|천|백)?\\s*원").containsMatchIn(cmd)) score += 1
             }
             "kg" -> if (WEIGHT_WORD.containsMatchIn(cmd)) score += 2
@@ -577,6 +595,9 @@ class CommandHandler(private val data: UserData, context: Context) {
         private val DONE_WORD = Regex("(했어|했다|했음|했습니다|했어요|완료|성공|지켰|끝냈|끝났|달성|체크|했지|함$|다녀왔|갔다\\s*왔)")
         private val NOT_DONE = Regex("(안\\s*했|못\\s*했|실패|안\\s*지켰|못\\s*지켰)")
         private val MONEY_WORD = Regex("(저축|저금|모았|모음|모아|입금|넣었|적금|벌었|아꼈)")
+        private val WITHDRAW_WORD = Regex("(뺐|뺌|빼서|빼 ?썼|출금|인출|꺼냈|꺼내|찾아 ?썼)")
+        /** "병원비로 3만 원 뺐어" 에서 "병원비" */
+        private val ENTRY_NOTE = Regex("^\\s*(?:오늘\\s*)?([^\\d\\s]{1,15}?)(?:으로|로)\\s+\\d")
         private val WEIGHT_WORD = Regex("(kg|키로|킬로|체중|몸무게)", RegexOption.IGNORE_CASE)
         private val GOAL_NOISE = setOf("목표", "매일", "하루", "안에", "동안", "까지", "이내", "꾸준히", "나는", "난", "올해", "내년", "되기", "만들기")
 
