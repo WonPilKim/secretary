@@ -2,12 +2,12 @@
 setTimeout(async () => {
   let result;
   try {
-    const before = state.start;
-    $('start').value = 2000;
-    $('start').dispatchEvent(new Event('input'));
-    await scheduleReminder(25);
+    const before = state.salary;
+    $('salary').value = 300;
+    $('plan').requestSubmit();
+    await scheduleReminder(true);
     const list = (await notifications.getPending()).notifications;
-    result = `native=${!!native};before=${before};reminders=${list.length};day=${list[0]?.schedule?.on?.day}`;
+    result = `native=${!!native};before=${before};reminders=${list.length};budget=${$('today-left').textContent !== ''}`;
   } catch (e) { result = 'error=' + (e.message || e); }
   fetch('http://localhost:8000/api/products?kind=none&report=' + encodeURIComponent(result));
 }, 2000);

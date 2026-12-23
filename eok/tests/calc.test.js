@@ -15,8 +15,3 @@ test('최고금리가 높아도 한도가 작으면 뒤로 간다', () => {
   assert.equal(r[1].capped, true);
   assert.equal(r[0].net, 82485);
 });
-test('목표 기간', () => {
-  assert.equal(C.monthsToGoal(0, 1500000, 0, 1e8), 67);
-  assert.equal(C.monthsToGoal(1e8, 0, 0, 1e8), 0);
-  assert.equal(C.monthsToGoal(0, 0, 2, 1e8), null);
-});

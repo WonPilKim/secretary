@@ -29,17 +29,6 @@
       .sort((a, b) => b.net - a.net || b.rate - a.rate);
   }
 
-  // 목표까지 걸리는 개월 수. 100년 안에 못 모으면 null.
-  function monthsToGoal(current, monthly, annualNetPct, goal) {
-    const r = annualNetPct / 100 / 12;
-    let total = current;
-    for (let m = 0; m <= 1200; m++) {
-      if (total >= goal) return m;
-      total = total * (1 + r) + monthly;
-    }
-    return null;
-  }
-
-  const api = { TAX, interest, evaluate, rank, monthsToGoal };
+  const api = { TAX, interest, evaluate, rank };
   if (typeof module !== 'undefined') module.exports = api; else root.Calc = api;
 })(this);

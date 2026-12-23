@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test tests/calc.test.js && python3 tests/test_server.py
+      - run: node --test tests/*.test.js && python3 tests/test_server.py
       - run: npm ci && npm run sync
       - name: CI 설정 주입
         run: |
@@ -44,9 +44,9 @@ jobs:
             xcrun simctl terminate "$ID" com.example.eok
           done
           cat server.log
-          # 재실행하면 앞서 입력한 2000만원이 남아 있고, 알림은 한 건만 예약되어야 한다
-          grep -q 'native%3Dtrue%3Bbefore%3D0%3Breminders%3D1%3Bday%3D25' server.log
-          grep -q 'native%3Dtrue%3Bbefore%3D2000%3Breminders%3D1%3Bday%3D25' server.log
+          # 재실행하면 앞서 입력한 월급 300만원이 남아 있고, 알림은 한 건만 예약되어야 한다
+          grep -q 'native%3Dtrue%3Bbefore%3D0%3Breminders%3D1%3Bbudget%3Dtrue' server.log
+          grep -q 'native%3Dtrue%3Bbefore%3D3000000%3Breminders%3D1%3Bbudget%3Dtrue' server.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

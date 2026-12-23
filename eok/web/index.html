@@ -10,27 +10,49 @@
 <main>
   <section id="tab-goal">
     <h1>1억 모으기</h1>
-    <p class="big" id="total"></p>
-    <div class="bar" role="progressbar" aria-label="1억 달성률" aria-valuemin="0" aria-valuemax="100" id="bar"><i></i></div>
-    <p id="stage"></p>
-    <p class="answer" id="eta"></p>
+    <div id="result" hidden>
+      <p class="alert" id="impossible" hidden></p>
+      <div id="possible">
+        <p id="today-label"></p>
+        <p class="big" id="today-left"></p>
+        <p id="today-note"></p>
+        <p class="answer" id="tomorrow"></p>
+        <p class="note" id="cycle"></p>
+        <form id="spend">
+          <label>쓴 돈 (원)<input id="spend-amount" type="number" inputmode="numeric" min="1" max="100000000" step="1" required></label>
+          <label>메모 (선택)<input id="spend-memo" maxlength="30" autocomplete="off"></label>
+          <button>지출 기록</button>
+        </form>
+        <details><summary>이번 달 지출 보기</summary><ul class="records" id="spends"></ul></details>
+      </div>
 
-    <h2>저축 기록하기</h2>
-    <form id="add">
-      <label>넣은 금액 (만원)<input id="add-amount" type="number" inputmode="numeric" min="1" max="100000" step="1" required></label>
-      <button>기록</button>
+      <h2 id="goal-title"></h2>
+      <p class="answer" id="total"></p>
+      <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="bar"><i></i></div>
+      <p id="saving"></p>
+      <form id="add">
+        <label>저축한 돈 (만원)<input id="add-amount" type="number" inputmode="decimal" min="0.1" max="100000" step="0.1" required></label>
+        <button>저축 기록</button>
+      </form>
+      <details><summary>저축 기록 보기</summary><ul class="records" id="saves"></ul></details>
+      <h2>내 계획</h2>
+    </div>
+
+    <form id="plan">
+      <label>목표 금액 (만원, 1억은 10000)<input id="goal" type="number" inputmode="numeric" min="1" max="1000000" step="1" required></label>
+      <label>목표 기간 (년)<input id="years" type="number" inputmode="numeric" min="1" max="50" step="1" required></label>
+      <label>월급, 세금 뗀 금액 (만원)<input id="salary" type="number" inputmode="decimal" min="1" max="100000" step="0.1" required></label>
+      <label>월급날<select id="payday"></select></label>
+      <label>매월 고정지출: 월세, 통신비, 보험 등 (만원)<input id="fixed" type="number" inputmode="decimal" min="0" max="100000" step="0.1" placeholder="0"></label>
+      <label>이미 모은 돈 (만원)<input id="start" type="number" inputmode="decimal" min="0" max="100000" step="0.1" placeholder="0"></label>
+      <p class="answer" id="preview" role="status"></p>
+      <button id="plan-submit"></button>
     </form>
-    <ul id="history"></ul>
-
-    <h2>내 계획</h2>
-    <label>시작할 때 있던 돈 (만원)<input id="start" type="number" inputmode="numeric" min="0" max="100000"></label>
-    <label>매월 모을 돈 (만원)<input id="monthly" type="number" inputmode="numeric" min="0" max="100000"></label>
-    <label>예상 세후 수익률 (연 %)<input id="yield" type="number" inputmode="decimal" min="0" max="20" step="0.1"></label>
     <div id="reminder-box" hidden>
-      <label>저축일 알림<select id="reminder"><option value="0">받지 않음</option></select></label>
+      <label class="check"><input id="reminder" type="checkbox"> 매일 밤 9시에 지출 기록 알림</label>
       <p class="note" id="reminder-note" role="status"></p>
     </div>
-    <p class="note">예상 시기는 입력한 수익률이 계속된다고 가정한 계산입니다. 투자나 상품 가입을 권유하지 않습니다.</p>
+    <p class="note">이자는 빼고 계산합니다. 투자나 상품 가입을 권유하지 않습니다.</p>
     <a class="link" href="privacy.html">개인정보처리방침</a>
   </section>
 
@@ -51,12 +73,13 @@
   <!-- /rates -->
 </main>
 <!-- rates -->
-<nav><button data-tab="goal" aria-current="page">내 목표</button><button data-tab="rates">금리 순위</button></nav>
+<nav><button data-tab="goal" aria-current="page">오늘 예산</button><button data-tab="rates">금리 순위</button></nav>
 <!-- /rates -->
-<script src="calc.js"></script>
+<script src="budget.js"></script>
 <script src="app.js"></script>
 <!-- rates -->
 <script src="config.js"></script>
+<script src="calc.js"></script>
 <script src="rates.js"></script>
 <!-- /rates -->
 </body>
