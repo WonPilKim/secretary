@@ -1,6 +1,6 @@
 {
   "appId": "com.example.eok",
   "appName": "1억 모으기",
-  "webDir": "web",
+  "webDir": "dist",
   "ios": { "contentInset": "never" }
 }

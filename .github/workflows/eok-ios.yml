@@ -17,14 +17,15 @@ jobs:
         with:
           node-version: 22
       - run: node --test tests/calc.test.js && python3 tests/test_server.py
-      - run: npm ci && npx cap sync ios
+      - run: npm ci && npm run sync
       - name: CI 설정 주입
         run: |
           cd ios/App/App/public
-          echo "window.API_BASE = 'http://localhost:8000';" > config.js
+          test ! -e rates.js && ! grep -q rates index.html
           cp ../../../../ci/selftest.js .
           sed -i '' 's#<script src="app.js"></script>#&<script src="selftest.js"></script>#' index.html
           grep -q selftest.js index.html
+          /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity dict' -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' ../Info.plist
       - name: 빌드
         run: |
           xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator \
@@ -43,9 +44,9 @@ jobs:
             xcrun simctl terminate "$ID" com.example.eok
           done
           cat server.log
-          # 첫 실행: 금리 표시, 재실행: 앞서 입력한 2000만원이 남아 있어야 한다
-          grep -q 'native%3Dtrue%3Bbefore%3D0%3Bproducts%3D3' server.log
-          grep -q 'native%3Dtrue%3Bbefore%3D2000%3Bproducts%3D3' server.log
+          # 재실행하면 앞서 입력한 2000만원이 남아 있고, 알림은 한 건만 예약되어야 한다
+          grep -q 'native%3Dtrue%3Bbefore%3D0%3Breminders%3D1%3Bday%3D25' server.log
+          grep -q 'native%3Dtrue%3Bbefore%3D2000%3Breminders%3D1%3Bday%3D25' server.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

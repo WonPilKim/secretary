@@ -11,9 +11,10 @@
 ## 아이폰 앱
 `web/` 화면을 Capacitor로 감싼 Xcode 프로젝트가 `ios/`에 있습니다. 맥, Xcode, Node 22 이상이 필요합니다.
 
-1. `npm ci && npx cap sync ios` (`web/`를 고칠 때마다 `npx cap sync ios`)
+1. `npm ci && npm run sync` (`web/`를 고칠 때마다 `npm run sync`)
 2. `npx cap open ios` 후 Xcode에서 실행
-3. 시뮬레이터에서 금리까지 보려면 `web/config.js`의 `API_BASE`를 `http://localhost:8000`으로 바꾸고 `python3 server.py` 실행
+
+첫 버전은 개인 명의 출시를 위해 금리 순위를 뺀 앱입니다. `build.js`가 `web/`에서 금리 부분을 빼고 `dist/`를 만듭니다. 웹(`python3 server.py`)에서는 금리 순위도 볼 수 있습니다.
 
 `com.example.eok`는 임시 식별자입니다. App Store에 등록하면 바꿀 수 없으니 그 전에 `capacitor.config.json`과 Xcode에서 정하세요.
 푸시할 때마다 `.github/workflows/eok-ios.yml`이 시뮬레이터에서 빌드와 동작을 검사합니다.
@@ -24,11 +25,15 @@
 - 인증키를 제3자가 쓰게 하면 안 됨 (제5조). 앱에 넣지 않는다.
 - 개인 키는 하루 10,000건. 금리 화면 한 번에 최소 2건(은행, 저축은행)을 쓴다. 단체 키는 건수 제한 대신 IP 제한 (제7조)
 
-## 스토어 출시 전 할 일
-- [ ] 금감원에 문의: 서버를 거쳐 스토어 앱에 보여주는 것이 제9조의 '전송'에 해당하는지, 광고 등 영리 이용이 되는지
+## 첫 버전(저축 목표 앱) 출시 전 할 일
+- [ ] Apple Developer Program 개인 가입
+- [ ] 번들 ID 확정 (`capacitor.config.json`, Xcode)
+- [ ] `web/privacy.html`의 운영자와 문의 이메일 입력, 같은 내용을 공개 웹 주소에 게시
+- [ ] 실제 아이폰에서 알림 허용, 알림 도착, 화면 확인
+- [ ] 스토어 스크린샷과 설명
+
+## 금리 순위를 추가하기 전 할 일
+- [ ] 애플에 개인 명의 가능 여부 문의 (지침 5.1.1(ix))
+- [ ] 금감원에 문의: 서버를 거쳐 보여주는 것이 제9조의 '전송'인지, 광고 등 영리 이용이 되는지
 - [ ] 인증키 발급 후 실제 응답으로 검증
-- [ ] 상시 서버와 https 주소, 과도한 요청 제한
-- [ ] Apple Developer 계정 유형 결정 (심사 지침 5.1.1(ix): 금융 서비스 앱은 개인이 아닌 법인이 제출해야 함)
-- [ ] 단순 웹 포장으로 보이지 않을 앱다운 기능 (지침 4.2)
-- [ ] 개인정보처리방침 작성, 앱 안과 App Store Connect에 링크 (지침 5.1.1(i))
-- [ ] 앱 이름·아이콘·번들 ID 확정, 서버 주소를 `web/config.js`에 입력
+- [ ] 상시 서버와 https 주소(`web/config.js`), 과도한 요청 제한

@@ -26,8 +26,15 @@
     <label>시작할 때 있던 돈 (만원)<input id="start" type="number" inputmode="numeric" min="0" max="100000"></label>
     <label>매월 모을 돈 (만원)<input id="monthly" type="number" inputmode="numeric" min="0" max="100000"></label>
     <label>예상 세후 수익률 (연 %)<input id="yield" type="number" inputmode="decimal" min="0" max="20" step="0.1"></label>
+    <div id="reminder-box" hidden>
+      <label>저축일 알림<select id="reminder"><option value="0">받지 않음</option></select></label>
+      <p class="note" id="reminder-note" role="status"></p>
+    </div>
+    <p class="note">예상 시기는 입력한 수익률이 계속된다고 가정한 계산입니다. 투자나 상품 가입을 권유하지 않습니다.</p>
+    <a class="link" href="privacy.html">개인정보처리방침</a>
   </section>
 
+  <!-- rates -->
   <section id="tab-rates" hidden>
     <h1>금리 순위</h1>
     <p id="source"></p>
@@ -41,10 +48,16 @@
     <ol id="list"></ol>
     <p class="note">일반과세 15.4% 기준 예상액으로 실제와 다를 수 있습니다. 이 앱은 가입을 중개하지 않으며 은행에서 수수료를 받지 않습니다. 가입 전 금융회사에서 최신 조건을 확인하세요.</p>
   </section>
+  <!-- /rates -->
 </main>
+<!-- rates -->
 <nav><button data-tab="goal" aria-current="page">내 목표</button><button data-tab="rates">금리 순위</button></nav>
-<script src="config.js"></script>
+<!-- /rates -->
 <script src="calc.js"></script>
 <script src="app.js"></script>
+<!-- rates -->
+<script src="config.js"></script>
+<script src="rates.js"></script>
+<!-- /rates -->
 </body>
 </html>
