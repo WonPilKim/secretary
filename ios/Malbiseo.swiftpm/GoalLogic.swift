@@ -168,6 +168,50 @@ enum GoalLogic {
         return t
     }
 
+    // ── 단위별 입력 문구 ──
+
+    /// 목표 칸 제목: 원이면 "얼마를 모으시겠어요?", kg면 "목표 체중을 입력하세요"
+    static func targetLabel(_ unit: String, cumulative: Bool) -> String {
+        if !cumulative { return unit == "kg" ? "목표 체중을 입력하세요" : "목표 값을 입력하세요" }
+        switch unit {
+        case "원": return "얼마를 모으시겠어요?"
+        case "km": return "모두 몇 km를 달리시겠어요?"
+        case "쪽": return "모두 몇 쪽을 읽으시겠어요?"
+        case "회": return "모두 몇 번 하시겠어요?"
+        default: return "목표를 숫자로 입력하세요"
+        }
+    }
+
+    static func startLabel(_ unit: String) -> String { unit == "kg" ? "지금 체중을 입력하세요" : "지금 값을 입력하세요" }
+
+    static func targetPlaceholder(_ unit: String, cumulative: Bool) -> String {
+        if !cumulative && unit == "kg" { return "예: 65" }
+        switch unit {
+        case "원": return "예: 100,000,000"
+        case "쪽": return "예: 3,000"
+        default: return "예: 100"
+        }
+    }
+
+    /// 현재 값 방식에서 시작→목표 차이: "10kg 감량 목표예요"
+    static func changeHint(start: Double?, target: Double?, unit: String) -> String? {
+        guard let start, let target, start != target else { return nil }
+        let diff = amount(abs(target - start), unit)
+        return target < start ? "\(diff) 감량 목표예요" : "\(diff) 증량 목표예요"
+    }
+
+    /// 오늘 기록 칸 제목
+    static func todayLabel(_ g: Goal) -> String {
+        if !g.cumulative { return g.unit == "kg" ? "오늘 체중은 얼마예요?" : "오늘 값을 입력하세요" }
+        switch g.unit {
+        case "원": return "오늘 얼마를 모으셨어요?"
+        case "km": return "오늘 몇 km 달리셨어요?"
+        case "쪽": return "오늘 몇 쪽 읽으셨어요?"
+        case "회": return "오늘 몇 번 하셨어요?"
+        default: return "오늘 기록을 입력하세요"
+        }
+    }
+
     /// 숫자 목표인데 기한이 없어서 하루 목표액을 못 보여 줄 때
     static func needsDeadline(_ g: Goal) -> Bool { !g.isHabit && g.cumulative && g.endEpochDay < 0 && g.target > 0 }
 

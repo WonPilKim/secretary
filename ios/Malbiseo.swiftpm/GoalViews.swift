@@ -126,10 +126,7 @@ struct QuickRecordSheet: View {
 }
 
 enum GoalNumberText {
-    static func label(_ g: Goal) -> String {
-        let u = g.unit.isEmpty ? "" : " (\(g.unit))"
-        return g.cumulative ? "오늘 더할 값\(u)" : "오늘 값\(u)"
-    }
+    static func label(_ g: Goal) -> String { GoalLogic.todayLabel(g) }
 }
 
 /// 숫자 입력칸: 원이면 천 단위 쉼표를 자동으로 넣고, 단위는 칸 오른쪽 끝에 붙인다
@@ -385,7 +382,7 @@ struct GoalDetailView: View {
                             Text((g.cumulative ? "오늘 지금까지 +" : "오늘 기록: ") + GoalLogic.amount(v, g.unit))
                                 .font(.subheadline).foregroundColor(.brand)
                         }
-                        AmountInput(placeholder: g.cumulative ? "오늘 더할 값" : "오늘 값", text: $amountText,
+                        AmountInput(placeholder: GoalLogic.todayLabel(g), text: $amountText,
                                     unit: g.unit, trailing: false)
                             .textFieldStyle(.roundedBorder)
                         if let v = GoalLogic.parseNumber(amountText) {
@@ -500,6 +497,8 @@ struct GoalEditView: View {
     @State private var cumulative = true
     @State private var unit = "원"
     @State private var customUnit = false
+    /// 기록 방식을 바꾸려 할 때 확인 창: "habit" / "number" / "cumulative" / "current"
+    @State private var pendingMode: String?
     @State private var targetText = ""
     @State private var startText = ""
     @State private var hasEnd = false
@@ -529,13 +528,13 @@ struct GoalEditView: View {
                 } header: { Text("목표") }
 
                 Section {
-                    Picker("기록 방식", selection: $habit) {
+                    Picker("기록 방식", selection: Binding(get: { habit }, set: { askMode($0 ? "habit" : "number") })) {
                         Text("숫자 목표").tag(false)
                         Text("매일 체크").tag(true)
                     }
                     .pickerStyle(.segmented)
                     if !habit {
-                        Picker("방식", selection: $cumulative) {
+                        Picker("방식", selection: Binding(get: { cumulative }, set: { askMode($0 ? "cumulative" : "current") })) {
                             Text("쌓아가기 (저축)").tag(true)
                             Text("현재 값 (체중)").tag(false)
                         }
@@ -569,23 +568,31 @@ struct GoalEditView: View {
                             }
                         }
                         if !cumulative {
-                            HStack {
-                                Text("지금 값 (시작)")
-                                AmountInput(placeholder: "예: 75", text: $startText, unit: unit)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(GoalLogic.startLabel(unit))
+                                AmountInput(placeholder: "예: 75", text: $startText, unit: unit, trailing: false)
+                                    .textFieldStyle(.roundedBorder)
                             }
                         }
-                        HStack {
-                            Text("목표 값")
-                            AmountInput(placeholder: unit == "원" ? "예: 100,000,000" : "예: 65", text: $targetText, unit: unit)
-                        }
-                        if let v = GoalLogic.parseNumber(targetText) {
-                            Text("= \(GoalLogic.preview(v, unit))").font(.footnote).foregroundColor(.subText)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(GoalLogic.targetLabel(unit, cumulative: cumulative))
+                            AmountInput(placeholder: GoalLogic.targetPlaceholder(unit, cumulative: cumulative),
+                                        text: $targetText, unit: unit, trailing: false)
+                                .textFieldStyle(.roundedBorder)
+                            if let v = GoalLogic.parseNumber(targetText) {
+                                Text("= \(GoalLogic.preview(v, unit))").font(.footnote).foregroundColor(.subText)
+                            }
+                            if !cumulative, let hint = GoalLogic.changeHint(start: GoalLogic.parseNumber(startText),
+                                                                            target: GoalLogic.parseNumber(targetText), unit: unit) {
+                                Text(hint).font(.footnote).foregroundColor(.brand)
+                            }
                         }
                     } else {
-                        HStack {
-                            Text("목표 일수 (선택)")
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("며칠 동안 해 보시겠어요? (선택)")
                             TextField("예: 100", text: $targetText)
-                                .keyboardType(.numberPad).multilineTextAlignment(.trailing)
+                                .keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+                            Text("비워 두면 기간 없이 매일 체크해요").font(.footnote).foregroundColor(.subText)
                         }
                     }
                 } header: { Text("기록 방식") }
@@ -640,6 +647,15 @@ struct GoalEditView: View {
                     Button("저장") { Task { await save() } }.disabled(saving)
                 }
             }
+            .alert("기록 방식을 바꿀까요?", isPresented: Binding(get: { pendingMode != nil }, set: { if !$0 { pendingMode = nil } })) {
+                Button("바꾸기") {
+                    if let m = pendingMode { applyMode(m) }
+                    pendingMode = nil
+                }
+                Button("취소", role: .cancel) { pendingMode = nil }
+            } message: {
+                Text(modeMessage(pendingMode ?? ""))
+            }
             .alert("목표 삭제", isPresented: $askDelete) {
                 Button("삭제", role: .destructive) {
                     if let g = goal {
@@ -665,6 +681,50 @@ struct GoalEditView: View {
     }
 
     static let unitPresets = ["원", "kg", "km", "쪽", "회"]
+
+    private func askMode(_ mode: String) {
+        let same: Bool
+        switch mode {
+        case "habit": same = habit
+        case "number": same = !habit
+        case "cumulative": same = cumulative
+        default: same = !cumulative
+        }
+        if same { return }
+        // 아무것도 안 적었으면 묻지 않고 바로 바꾼다
+        if targetText.trimmingCharacters(in: .whitespaces).isEmpty && startText.trimmingCharacters(in: .whitespaces).isEmpty {
+            applyMode(mode)
+        } else {
+            pendingMode = mode
+        }
+    }
+
+    private func applyMode(_ mode: String) {
+        switch mode {
+        case "habit": habit = true
+        case "number": habit = false
+        case "cumulative": cumulative = true
+        default: cumulative = false
+        }
+        targetText = ""
+        startText = ""
+        if mode == "habit" || mode == "number" {
+            unit = "원"
+            customUnit = false
+        }
+        error = nil
+    }
+
+    private func modeMessage(_ mode: String) -> String {
+        let text: String
+        switch mode {
+        case "habit": text = "숫자 목표에서 매일 체크로 바꾸면 지금 적은 목표 값, 단위, 시작 값이 지워져요."
+        case "number": text = "매일 체크에서 숫자 목표로 바꾸면 지금 적은 목표 일수가 지워져요."
+        case "cumulative": text = "현재 값에서 쌓아가기로 바꾸면 지금 적은 목표 값과 시작 값이 지워져요."
+        default: text = "쌓아가기에서 현재 값으로 바꾸면 지금 적은 목표 값과 시작 값이 지워져요."
+        }
+        return goal == nil ? text : text + "\n지금까지의 기록은 그대로 남아요."
+    }
 
     private func pickUnit(_ u: String) {
         unit = u

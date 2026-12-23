@@ -149,6 +149,46 @@ object GoalLogic {
      * 쌓아가기: "남은 731일 동안 하루 13만 6,800 원씩 모으면 돼요 (한 달 약 411만 원)"
      * 현재 값(체중): "남은 180일 동안 일주일에 0.3kg씩 줄이면 돼요"
      */
+    // ── 단위별 입력 문구 ──
+
+    /** 목표 칸 제목: 원이면 "얼마를 모으시겠어요?", kg면 "목표 체중을 입력하세요" */
+    fun targetLabel(unit: String, cumulative: Boolean): String = when {
+        !cumulative && unit == "kg" -> "목표 체중을 입력하세요"
+        !cumulative -> "목표 값을 입력하세요"
+        unit == "원" -> "얼마를 모으시겠어요?"
+        unit == "km" -> "모두 몇 km를 달리시겠어요?"
+        unit == "쪽" -> "모두 몇 쪽을 읽으시겠어요?"
+        unit == "회" -> "모두 몇 번 하시겠어요?"
+        else -> "목표를 숫자로 입력하세요"
+    }
+
+    fun startLabel(unit: String): String = if (unit == "kg") "지금 체중을 입력하세요" else "지금 값을 입력하세요"
+
+    fun targetPlaceholder(unit: String, cumulative: Boolean): String = when {
+        !cumulative && unit == "kg" -> "예: 65"
+        unit == "원" -> "예: 100,000,000"
+        unit == "쪽" -> "예: 3,000"
+        else -> "예: 100"
+    }
+
+    /** 현재 값 방식에서 시작→목표 차이: "10kg 감량 목표예요" */
+    fun changeHint(start: Double?, target: Double?, unit: String): String? {
+        if (start == null || target == null || start == target) return null
+        val diff = amount(kotlin.math.abs(target - start), unit)
+        return if (target < start) "$diff 감량 목표예요" else "$diff 증량 목표예요"
+    }
+
+    /** 오늘 기록 칸 제목 */
+    fun todayLabel(g: Goal): String = when {
+        g.unit == "kg" && !g.cumulative -> "오늘 체중은 얼마예요?"
+        !g.cumulative -> "오늘 값을 입력하세요"
+        g.unit == "원" -> "오늘 얼마를 모으셨어요?"
+        g.unit == "km" -> "오늘 몇 km 달리셨어요?"
+        g.unit == "쪽" -> "오늘 몇 쪽 읽으셨어요?"
+        g.unit == "회" -> "오늘 몇 번 하셨어요?"
+        else -> "오늘 기록을 입력하세요"
+    }
+
     /** 숫자 목표인데 기한이 없어서 하루 목표액을 못 보여 줄 때 */
     fun needsDeadline(g: Goal): Boolean = !g.isHabit && g.cumulative && g.endEpochDay < 0 && g.target > 0
 

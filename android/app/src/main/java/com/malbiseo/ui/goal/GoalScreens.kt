@@ -327,7 +327,7 @@ private fun NumberRecordDialog(goal: Goal, todayLog: GoalLog?, onDismiss: () -> 
     )
 }
 
-private fun numberLabel(goal: Goal): String = if (goal.cumulative) "오늘 더할 값" else "오늘 값"
+private fun numberLabel(goal: Goal): String = GoalLogic.todayLabel(goal)
 
 /**
  * 숫자 입력칸: 원이면 천 단위 쉼표를 자동으로 넣고, 단위는 칸 오른쪽 끝에 붙인다.
@@ -595,6 +595,36 @@ fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
     var remindMinute by rememberSaveable { mutableIntStateOf(21 * 60) }
     var error by remember { mutableStateOf<String?>(null) }
     var askDelete by remember { mutableStateOf(false) }
+    // 기록 방식을 바꾸려 할 때 확인 창: "habit" / "number" / "cumulative" / "current"
+    var pendingMode by remember { mutableStateOf<String?>(null) }
+
+    fun applyMode(mode: String) {
+        when (mode) {
+            "habit" -> habit = true
+            "number" -> habit = false
+            "cumulative" -> cumulative = true
+            "current" -> cumulative = false
+        }
+        targetText = ""
+        startText = ""
+        if (mode == "habit" || mode == "number") {
+            unit = "원"
+            customUnit = false
+        }
+        error = null
+    }
+
+    fun askMode(mode: String) {
+        val same = when (mode) {
+            "habit" -> habit
+            "number" -> !habit
+            "cumulative" -> cumulative
+            else -> !cumulative
+        }
+        if (same) return
+        // 아무것도 안 적었으면 묻지 않고 바로 바꾼다
+        if (targetText.isBlank() && startText.isBlank()) applyMode(mode) else pendingMode = mode
+    }
 
     LaunchedEffect(id) {
         if (!isNew && !loaded) {
@@ -686,14 +716,14 @@ fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
 
             Text("기록 방식", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !habit, onClick = { habit = false }, label = { Text("숫자 목표") })
-                FilterChip(selected = habit, onClick = { habit = true }, label = { Text("매일 체크") })
+                FilterChip(selected = !habit, onClick = { askMode("number") }, label = { Text("숫자 목표") })
+                FilterChip(selected = habit, onClick = { askMode("habit") }, label = { Text("매일 체크") })
             }
 
             if (!habit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = cumulative, onClick = { cumulative = true }, label = { Text("쌓아가기 (저축)") })
-                    FilterChip(selected = !cumulative, onClick = { cumulative = false }, label = { Text("현재 값 (체중)") })
+                    FilterChip(selected = cumulative, onClick = { askMode("cumulative") }, label = { Text("쌓아가기 (저축)") })
+                    FilterChip(selected = !cumulative, onClick = { askMode("current") }, label = { Text("현재 값 (체중)") })
                 }
                 Text(
                     if (cumulative) "매일 넣은 만큼 더해서 목표까지 얼마나 왔는지 보여 줘요."
@@ -734,7 +764,7 @@ fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
                     AmountField(
                         text = startText,
                         onText = { startText = it; error = null },
-                        label = "지금 값 (시작)",
+                        label = GoalLogic.startLabel(unit),
                         unit = unit,
                         placeholder = "예: 75",
                         modifier = Modifier.fillMaxWidth(),
@@ -743,17 +773,23 @@ fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
                 AmountField(
                     text = targetText,
                     onText = { targetText = it; error = null },
-                    label = "목표 값",
+                    label = GoalLogic.targetLabel(unit, cumulative),
                     unit = unit,
-                    placeholder = if (unit == "원") "예: 100,000,000" else "예: 65",
+                    placeholder = GoalLogic.targetPlaceholder(unit, cumulative),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (!cumulative) {
+                    GoalLogic.changeHint(GoalLogic.parseNumber(startText), GoalLogic.parseNumber(targetText), unit)?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
             } else {
                 OutlinedTextField(
                     value = targetText,
                     onValueChange = { targetText = it },
-                    label = { Text("목표 일수 (선택)") },
+                    label = { Text("며칠 동안 해 보시겠어요? (선택)") },
                     placeholder = { Text("예: 100") },
+                    supportingText = { Text("비워 두면 기간 없이 매일 체크해요") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
@@ -819,6 +855,28 @@ fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
             Button(onClick = { save() }, modifier = Modifier.fillMaxWidth()) { Text("저장") }
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    pendingMode?.let { mode ->
+        val (from, to) = when (mode) {
+            "habit" -> "숫자 목표" to "매일 체크로"
+            "number" -> "매일 체크" to "숫자 목표로"
+            "cumulative" -> "현재 값" to "쌓아가기로"
+            else -> "쌓아가기" to "현재 값으로"
+        }
+        val cleared = when (mode) {
+            "number" -> "지금 적은 목표 일수가"
+            "habit" -> "지금 적은 목표 값, 단위, 시작 값이"
+            else -> "지금 적은 목표 값과 시작 값이"
+        }
+        val keep = if (!isNew) "\n지금까지의 기록은 그대로 남아요." else ""
+        ConfirmDialog(
+            title = "기록 방식을 바꿀까요?",
+            text = "${from}에서 $to 바꾸면 $cleared 지워져요.$keep",
+            confirmLabel = "바꾸기",
+            onConfirm = { applyMode(mode); pendingMode = null },
+            onDismiss = { pendingMode = null },
+        )
     }
 
     if (askDelete) {
