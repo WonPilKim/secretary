@@ -1,0 +1,15 @@
+{
+  "name": "eok",
+  "private": true,
+  "scripts": {
+    "sync": "cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^8.7.2",
+    "@capacitor/ios": "^8.7.2",
+    "@capacitor/preferences": "^8.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.2"
+  }
+}

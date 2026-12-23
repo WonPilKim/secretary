@@ -1,12 +1,19 @@
 const $ = id => document.getElementById(id);
 const GOAL = 100000000, MAN = 10000, KEY = 'eok-v1';
-const state = Object.assign(
-  { start: 0, monthly: 150, yield: 2, amount: { saving: 50, deposit: 1000 }, history: [], bonus: [] },
-  load());
+const API = window.API_BASE ? window.API_BASE + '/' : '';
+const state = { start: 0, monthly: 150, yield: 2, amount: { saving: 50, deposit: 1000 }, history: [], bonus: [] };
 let products = [];
 
-function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } }
-function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+// iOS는 웹 저장소를 지울 수 있으므로 앱에서는 기기의 앱 설정 저장소를 쓴다.
+const native = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins.Preferences : null;
+async function load() {
+  const text = native ? (await native.get({ key: KEY })).value : localStorage.getItem(KEY);
+  try { Object.assign(state, JSON.parse(text)); } catch { /* 손상된 기록은 기본값으로 시작 */ }
+}
+function save() {
+  const value = JSON.stringify(state);
+  if (native) native.set({ key: KEY, value }); else localStorage.setItem(KEY, value);
+}
 function won(n) {
   const man = Math.floor(n / MAN), eok = Math.floor(man / 10000), rest = man % 10000;
   if (n < MAN) return n.toLocaleString() + '원';
@@ -66,12 +73,11 @@ function card(row, i) {
   const more = el('details');
   more.append(el('summary', '조건 보기'), el('p', `우대조건: ${p.bonusText || '정보 없음'}\n가입대상: ${p.member || '정보 없음'}\n가입방법: ${p.joinWay || '정보 없음'}\n${p.note || ''}`));
   li.append(more);
-  if (p.url) li.append(el('a', '금융회사 사이트로 이동', { href: p.url, target: '_blank', rel: 'noopener' }));
+  if (p.url) li.append(el('a', '금융회사 사이트로 이동', { href: API + p.url, target: '_blank', rel: 'noopener' }));
   return li;
 }
 
 for (const id of ['start', 'monthly', 'yield']) {
-  $(id).value = state[id];
   $(id).oninput = e => { state[id] = num(e.target); save(); drawGoal(); };
 }
 $('add').onsubmit = e => {
@@ -82,7 +88,6 @@ $('add').onsubmit = e => {
 $('amount').oninput = e => { state.amount[$('kind').value] = num(e.target); save(); drawRates(); };
 $('kind').onchange = () => { $('amount').value = state.amount[$('kind').value]; loadRates(); };
 $('months').onchange = $('open-only').onchange = drawRates;
-$('amount').value = state.amount.saving;
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.setAttribute('aria-current', x === b ? 'page' : 'false'));
   $('tab-goal').hidden = b.dataset.tab !== 'goal'; $('tab-rates').hidden = b.dataset.tab !== 'rates';
@@ -98,7 +103,7 @@ async function loadRates() {
   $('list').replaceChildren();
   $('source').textContent = '금리를 조회하고 있습니다.';
   try {
-    const res = await fetch('api/products?kind=' + kind);
+    const res = await fetch(API + 'api/products?kind=' + kind);
     if (!res.ok) throw Error(res.status);
     const data = await res.json();
     if (kind !== $('kind').value) return; // 기다리는 사이 종류를 바꾼 경우
@@ -110,4 +115,8 @@ async function loadRates() {
     if (kind === $('kind').value) $('source').textContent = '금리 정보를 불러오지 못했습니다. 잠시 후 다시 열어 주세요.';
   }
 }
-drawGoal();
+load().then(() => {
+  for (const id of ['start', 'monthly', 'yield']) $(id).value = state[id];
+  $('amount').value = state.amount.saving;
+  drawGoal();
+});

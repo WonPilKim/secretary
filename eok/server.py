@@ -109,6 +109,11 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(502)
         super().do_GET()
 
+    def end_headers(self):
+        if self.headers.get("Origin") == "capacitor://localhost":  # 아이폰 앱
+            self.send_header("Access-Control-Allow-Origin", "capacitor://localhost")
+        super().end_headers()
+
     def send_json(self, data):
         body = json.dumps(data, ensure_ascii=False).encode()
         self.send_response(200)

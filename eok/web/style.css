@@ -3,7 +3,7 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Noto Sans KR",sans-serif;word-break:keep-all}
-main{max-width:480px;margin:auto;padding:20px 16px 96px}
+main{max-width:480px;margin:auto;padding:calc(20px + env(safe-area-inset-top)) 16px calc(96px + env(safe-area-inset-bottom))}
 h1{font-size:22px;margin:0 0 12px}h2{font-size:17px;margin:32px 0 8px}p{margin:6px 0}
 .big{font-size:34px;font-weight:700;line-height:1.2}
 .answer{font-weight:600}.note,#source{font-size:14px;color:var(--sub)}
