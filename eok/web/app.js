@@ -1,0 +1,95 @@
+const $ = id => document.getElementById(id);
+const GOAL = 100000000, MAN = 10000, KEY = 'eok-v1';
+const state = Object.assign(
+  { start: 0, monthly: 150, yield: 2, amount: { saving: 50, deposit: 1000 }, history: [], bonus: [] },
+  load());
+let products = [];
+
+function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } }
+function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+function won(n) {
+  const man = Math.floor(n / MAN), eok = Math.floor(man / 10000), rest = man % 10000;
+  if (n < MAN) return n.toLocaleString() + '원';
+  return [eok && eok + '억', rest && rest.toLocaleString() + '만'].filter(Boolean).join(' ') + '원';
+}
+function el(tag, text, props) { return Object.assign(document.createElement(tag), text == null ? {} : { textContent: text }, props); }
+function num(input) { return Math.min(Math.max(Number(input.value) || 0, 0), Number(input.max)); }
+
+function drawGoal() {
+  const total = (state.start + state.history.reduce((s, h) => s + h.amount, 0)) * MAN;
+  const pct = Math.min(100, Math.floor(total / GOAL * 100));
+  $('total').textContent = won(total);
+  $('bar').firstElementChild.style.width = pct + '%';
+  $('bar').setAttribute('aria-valuenow', pct);
+  const next = (Math.floor(total / 1e7) + 1) * 1e7;
+  $('stage').textContent = total >= GOAL ? '목표를 달성했습니다!' : `${pct}% 달성, 다음 단계 ${won(next)}까지 ${won(next - total)}`;
+  const m = Calc.monthsToGoal(total, state.monthly * MAN, state.yield, GOAL);
+  if (m === 0) $('eta').textContent = '';
+  else if (m === null) $('eta').textContent = '지금 계획으로는 1억을 모으기 어렵습니다. 매월 모을 돈을 늘려 보세요.';
+  else {
+    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + m);
+    const span = [Math.floor(m / 12) && Math.floor(m / 12) + '년', m % 12 && m % 12 + '개월'].filter(Boolean).join(' ');
+    $('eta').textContent = `이대로 모으면 ${d.getFullYear()}년 ${d.getMonth() + 1}월에 1억 (${span} 남음)`;
+  }
+  $('history').replaceChildren(...state.history.map((h, i) => {
+    const li = el('li', `${h.date}  +${won(h.amount * MAN)}`);
+    li.append(el('button', '삭제', { ariaLabel: `${h.date} 기록 삭제`, onclick() { state.history.splice(i, 1); save(); drawGoal(); } }));
+    return li;
+  }));
+}
+
+function drawRates() {
+  const kind = $('kind').value;
+  $('amount-label').textContent = kind === 'saving' ? '매월 넣을 돈 (만원)' : '맡길 돈 (만원)';
+  const rows = Calc.rank(products, {
+    kind, months: Number($('months').value), amount: state.amount[kind] * MAN,
+    bonusIds: new Set(state.bonus), openOnly: $('open-only').checked });
+  $('list').replaceChildren(...(rows.length ? rows.slice(0, 50).map(card) : [el('li', '조건에 맞는 상품이 없습니다. 기간이나 가입 대상을 바꿔 보세요.')]));
+}
+
+function card(row, i) {
+  const p = row.product, li = el('li');
+  li.append(el('div', `${i + 1}위  ${p.bank}`), el('div', p.name),
+    el('strong', `세후 이자 ${row.net.toLocaleString()}원`),
+    el('div', `적용 ${row.rate.toFixed(2)}% (기본 ${p.baseRate.toFixed(2)}%, 최고 ${p.maxRate.toFixed(2)}%)`));
+  if (row.capped) li.append(el('div', `한도 때문에 ${won(row.used)}까지만 넣을 수 있음`));
+  if (p.maxRate > p.baseRate) {
+    const label = el('label', null, { className: 'check' });
+    label.append(el('input', null, { type: 'checkbox', checked: state.bonus.includes(p.id), onchange(e) {
+      state.bonus = state.bonus.filter(x => x !== p.id);
+      if (e.target.checked) state.bonus.push(p.id);
+      save(); drawRates();
+    } }), '우대조건을 모두 채울 수 있어요');
+    li.append(label);
+  }
+  const more = el('details');
+  more.append(el('summary', '조건 보기'), el('p', `우대조건: ${p.bonusText || '정보 없음'}\n가입대상: ${p.member || '정보 없음'}\n가입방법: ${p.joinWay || '정보 없음'}\n${p.note || ''}`));
+  li.append(more);
+  if (/^https?:\/\//.test(p.url || '')) li.append(el('a', '금융회사 사이트로 이동', { href: p.url, target: '_blank', rel: 'noopener' }));
+  return li;
+}
+
+for (const id of ['start', 'monthly', 'yield']) {
+  $(id).value = state[id];
+  $(id).oninput = e => { state[id] = num(e.target); save(); drawGoal(); };
+}
+$('add').onsubmit = e => {
+  e.preventDefault();
+  state.history.unshift({ date: new Date().toLocaleDateString('ko-KR'), amount: num($('add-amount')) });
+  save(); e.target.reset(); drawGoal();
+};
+$('amount').oninput = e => { state.amount[$('kind').value] = num(e.target); save(); drawRates(); };
+$('kind').onchange = () => { $('amount').value = state.amount[$('kind').value]; drawRates(); };
+$('months').onchange = $('open-only').onchange = drawRates;
+$('amount').value = state.amount.saving;
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.setAttribute('aria-current', x === b ? 'page' : 'false'));
+  $('tab-goal').hidden = b.dataset.tab !== 'goal'; $('tab-rates').hidden = b.dataset.tab !== 'rates';
+  scrollTo(0, 0);
+});
+drawGoal();
+fetch('data/products.json').then(r => { if (!r.ok) throw Error(r.status); return r.json(); }).then(d => {
+  products = d.products;
+  $('source').textContent = d.sample ? '예시 데이터입니다. 실제 은행이나 금리가 아닙니다.' : `출처: 금융감독원 금융상품한눈에, ${d.updated} 수집`;
+  drawRates();
+}).catch(() => { $('source').textContent = '금리 정보를 불러오지 못했습니다. 잠시 후 다시 열어 주세요.'; });

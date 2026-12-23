@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1억 모으기</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <section id="tab-goal">
+    <h1>1억 모으기</h1>
+    <p class="big" id="total"></p>
+    <div class="bar" role="progressbar" aria-label="1억 달성률" aria-valuemin="0" aria-valuemax="100" id="bar"><i></i></div>
+    <p id="stage"></p>
+    <p class="answer" id="eta"></p>
+
+    <h2>저축 기록하기</h2>
+    <form id="add">
+      <label>넣은 금액 (만원)<input id="add-amount" type="number" inputmode="numeric" min="1" max="100000" step="1" required></label>
+      <button>기록</button>
+    </form>
+    <ul id="history"></ul>
+
+    <h2>내 계획</h2>
+    <label>시작할 때 있던 돈 (만원)<input id="start" type="number" inputmode="numeric" min="0" max="100000"></label>
+    <label>매월 모을 돈 (만원)<input id="monthly" type="number" inputmode="numeric" min="0" max="100000"></label>
+    <label>예상 세후 수익률 (연 %)<input id="yield" type="number" inputmode="decimal" min="0" max="20" step="0.1"></label>
+  </section>
+
+  <section id="tab-rates" hidden>
+    <h1>금리 순위</h1>
+    <p id="source"></p>
+    <div class="row">
+      <label>종류<select id="kind"><option value="saving">적금 (매월 납입)</option><option value="deposit">예금 (목돈 예치)</option></select></label>
+      <label>기간<select id="months"><option>6</option><option selected>12</option><option>24</option><option>36</option></select></label>
+    </div>
+    <label><span id="amount-label"></span><input id="amount" type="number" inputmode="numeric" min="1" max="100000"></label>
+    <label class="check"><input id="open-only" type="checkbox" checked> 누구나 가입할 수 있는 상품만</label>
+    <p class="note">받을 세후 이자가 많은 순서입니다. 기본금리로 계산하며, 우대조건을 채울 수 있는 상품은 직접 체크하세요.</p>
+    <ol id="list"></ol>
+    <p class="note">일반과세 15.4% 기준 예상액으로 실제와 다를 수 있습니다. 이 앱은 가입을 중개하지 않으며 은행에서 수수료를 받지 않습니다. 가입 전 금융회사에서 최신 조건을 확인하세요.</p>
+  </section>
+</main>
+<nav><button data-tab="goal" aria-current="page">내 목표</button><button data-tab="rates">금리 순위</button></nav>
+<script src="calc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

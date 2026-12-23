@@ -1,0 +1,24 @@
+:root{--bg:#f6f7f4;--card:#fff;--ink:#17231c;--sub:#55635a;--line:#d5dcd6;--main:#17683f}
+@media(prefers-color-scheme:dark){:root{--bg:#111713;--card:#1b231e;--ink:#edf2ee;--sub:#a7b5ab;--line:#35423a;--main:#6fce9a}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Noto Sans KR",sans-serif;word-break:keep-all}
+main{max-width:480px;margin:auto;padding:20px 16px 96px}
+h1{font-size:22px;margin:0 0 12px}h2{font-size:17px;margin:32px 0 8px}p{margin:6px 0}
+.big{font-size:34px;font-weight:700;line-height:1.2}
+.answer{font-weight:600}.note,#source{font-size:14px;color:var(--sub)}
+.bar{height:14px;border-radius:7px;background:var(--line);overflow:hidden;margin:12px 0}.bar i{display:block;height:100%;background:var(--main)}
+label{display:block;margin:10px 0;font-size:14px;color:var(--sub)}
+input,select{display:block;width:100%;height:48px;margin-top:4px;padding:0 12px;font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px}
+.check{display:flex;align-items:center;gap:8px;min-height:44px;margin:0;color:var(--ink)}.check input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--main)}
+.row{display:grid;grid-template-columns:2fr 1fr;gap:12px}
+button{min-height:48px;font:inherit;border:0;border-radius:8px;padding:0 18px;background:var(--main);color:var(--bg);font-weight:600}
+#add{display:flex;gap:12px;align-items:flex-end}#add label{flex:1;margin:0}
+ul,ol{list-style:none;padding:0;margin:12px 0}
+#history li{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line)}
+#history button{background:none;color:var(--sub);font-weight:400;padding:0 8px}
+#list li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
+#list strong{display:block;font-size:20px}#list a{display:inline-flex;align-items:center;min-height:44px;color:var(--main)}
+details summary{min-height:44px;display:flex;align-items:center;color:var(--sub);font-size:14px;cursor:pointer}details p{white-space:pre-line;font-size:14px}
+nav{position:fixed;inset:auto 0 0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;min-height:56px;background:none;color:var(--sub);border-radius:0}nav [aria-current=page]{color:var(--main)}
