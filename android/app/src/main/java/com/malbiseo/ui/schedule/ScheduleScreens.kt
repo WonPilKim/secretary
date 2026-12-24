@@ -167,7 +167,7 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit, onOpenGoal: (Long
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            ScreenHeader("일정") {
+            ScreenHeader("일정", subtitle = SCHEDULE_CHEERS[LocalDate.now().dayOfYear % SCHEDULE_CHEERS.size]) {
                 if (selected != today) {
                     TextButton(onClick = { jumpTo(today) }) { Text("오늘") }
                 }
@@ -853,3 +853,6 @@ private fun YearMonthDialog(
         },
     )
 }
+
+/** 일정 위 응원 문구 (날마다 바뀐다) */
+private val SCHEDULE_CHEERS = listOf("오늘도 화이팅!", "한 걸음씩, 오늘도 잘하고 있어요", "오늘 하루도 반짝이게", "차근차근, 오늘을 채워 봐요", "좋은 일이 생길 거예요", "작은 계획이 큰 하루를 만들어요", "오늘의 나를 응원해요", "천천히 해도 괜찮아요", "오늘도 멋진 하루 보내세요", "할 수 있어요, 오늘도!")

@@ -9,10 +9,18 @@ struct ScheduleTabView: View {
 
     private var items: [Schedule] { model.items(on: day) }
 
+    /// 일정 위 응원 문구 (날마다 바뀐다)
+    static let cheers: [String] = ["오늘도 화이팅!", "한 걸음씩, 오늘도 잘하고 있어요", "오늘 하루도 반짝이게", "차근차근, 오늘을 채워 봐요", "좋은 일이 생길 거예요", "작은 계획이 큰 하루를 만들어요", "오늘의 나를 응원해요", "천천히 해도 괜찮아요", "오늘도 멋진 하루 보내세요", "할 수 있어요, 오늘도!"]
+
+    static func cheer() -> String {
+        let n: Int = Calendar.current.ordinality(of: .day, in: .year, for: Date()) ?? 0
+        return cheers[n % cheers.count]
+    }
+
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             TabScreen {
-                ScreenHeader(title: "일정")
+                ScreenHeader(title: "일정", subtitle: Self.cheer())
 
                 // 목표 기록은 목표 탭의 목표 달력에서 본다. 여기는 일정만
                 MonthCalendarView(day: $day, month: $month, schedules: model.schedules)
