@@ -3,13 +3,15 @@ import SwiftUI
 /// 목표 탭: 목표 목록(진행률·오늘 기록), 새 목표, 상세·기록 (안드로이드 GoalScreens 와 같은 구성)
 struct GoalTabView: View {
     @EnvironmentObject var model: AppModel
-    @State private var opened: Goal?
+    /// 목표 상세는 팝업이 아니라 옆으로 넘어가는 페이지
+    @State private var path: [String] = []
     @State private var recordFor: Goal?
     @State private var recordText = ""
     @State private var editing: Goal?
     @State private var goalToDelete: Goal?
 
     var body: some View {
+        NavigationStack(path: $path) {
         ZStack(alignment: .bottomTrailing) {
             TabScreen {
                 ScreenHeader(title: "목표", subtitle: "매일 조금씩, 꾸준히")
@@ -24,7 +26,7 @@ struct GoalTabView: View {
                     LazyVStack(spacing: 10) {
                         ForEach(model.goals) { g in
                             GoalCard(goal: g, logs: model.goalLogs,
-                                     onOpen: { opened = g },
+                                     onOpen: { path.append(g.id) },
                                      onEdit: { editing = g },
                                      onDelete: { goalToDelete = g },
                                      onQuick: {
@@ -59,8 +61,9 @@ struct GoalTabView: View {
             .accessibilityLabel("목표 만들기")
             .padding(20)
         }
+        .navigationDestination(for: String.self) { id in GoalDetailView(goalId: id) }
+        }
         .sheet(isPresented: $model.openNewGoal) { GoalEditView(goal: nil) }
-        .sheet(item: $opened) { g in GoalDetailView(goalId: g.id) }
         .sheet(item: $editing) { g in GoalEditView(goal: g) }
         .alert("목표 삭제", isPresented: Binding(get: { goalToDelete != nil }, set: { if !$0 { goalToDelete = nil } })) {
             Button("삭제", role: .destructive) {
@@ -282,69 +285,104 @@ struct GoalDetailView: View {
     @State private var note = ""
     @State private var toDelete: GoalLog?
     @State private var askDeleteGoal = false
-    @State private var showLedger = false
+    @State private var showPlan = false
     @State private var entryRequest: EntryRequest?
     @State private var entryToDelete: EntryRef?
 
     private var goal: Goal? { model.goals.first { $0.id == goalId } }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if let g = goal { content(g) } else { Text("목표를 찾을 수 없어요.").foregroundColor(.subText) }
-            }
-            .background(Color.appBackground.ignoresSafeArea())
-            .navigationTitle(goal?.title ?? "목표")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } }
-                // 삭제는 화면 맨 아래로 뺐다. iOS 26에서 위쪽 버튼 두 개가 한 덩어리로 묶여 '수정'을 눌러도 삭제가 눌리는 일이 있었다
-                ToolbarItem(placement: .primaryAction) {
-                    Button("수정") { showEdit = true }.disabled(goal == nil)
+        Group {
+            if let g = goal { content(g) } else { Text("목표를 찾을 수 없어요.").foregroundColor(.subText) }
+        }
+        .background(Color.appBackground.ignoresSafeArea())
+        .navigationTitle(goal?.title ?? "목표")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            // 수정 · 자세한 계획 · 삭제는 ⋯ 메뉴 하나에 (버튼 여러 개가 한 덩어리로 묶여 잘못 눌리는 일을 막는다)
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button { showEdit = true } label: { Label("목표 수정", systemImage: "pencil") }
+                    if let g = goal, !g.isHabit {
+                        Button { showPlan = true } label: { Label("자세한 계획 보기", systemImage: "chart.bar") }
+                    }
+                    Divider()
+                    Button(role: .destructive) { askDeleteGoal = true } label: { Label("목표 삭제", systemImage: "trash") }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
                 }
+                .accessibilityLabel("목표 메뉴")
+                .disabled(goal == nil)
             }
-            .alert("목표 삭제", isPresented: $askDeleteGoal) {
-                Button("삭제", role: .destructive) {
-                    if let g = goal {
-                        Task {
-                            await model.deleteGoal(g)
-                            dismiss()
-                        }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if let g = goal, GoalLogic.isLedger(g) {
+                // 입금·출금 버튼은 화면 아래에 고정
+                HStack(spacing: 8) {
+                    Button { entryRequest = EntryRequest(outgoing: false) } label: {
+                        Text("+ \(GoalLogic.inLabel(g.unit))").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 13)
+                            .background(ledgerPlus).foregroundColor(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    Button { entryRequest = EntryRequest(outgoing: true) } label: {
+                        Text("− \(GoalLogic.outLabel(g.unit))").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 13)
+                            .foregroundColor(ledgerMinus)
+                            .background(Color.appBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(ledgerMinus, lineWidth: 1.5))
                     }
                 }
-                Button("취소", role: .cancel) {}
-            } message: {
-                Text("이 목표와 지금까지의 기록을 모두 지울까요?")
+                .buttonStyle(.plain)
+                .frame(maxWidth: 700)
+                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 6)
+                .frame(maxWidth: .infinity)
+                .background(Color.appBackground.opacity(0.96))
             }
-            .sheet(isPresented: $showEdit) {
-                if let g = goal { GoalEditView(goal: g, onDeleted: { dismiss() }) }
-            }
-            .alert("기록 삭제", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } })) {
-                Button("삭제", role: .destructive) {
-                    if let l = toDelete { Task { await model.deleteGoalLog(l) } }
-                    toDelete = nil
-                }
-                Button("취소", role: .cancel) { toDelete = nil }
-            } message: {
-                if let l = toDelete { Text("\(dayLabel(l.date)) 기록을 지울까요?") }
-            }
-            .sheet(item: $entryRequest) { r in
-                if let g = goal { EntrySheet(goal: g, outgoing: r.outgoing, edit: r.edit) }
-            }
-            .alert("내역 삭제", isPresented: Binding(get: { entryToDelete != nil }, set: { if !$0 { entryToDelete = nil } })) {
-                Button("삭제", role: .destructive) {
-                    if let r = entryToDelete { Task { await model.removeEntry(r.log, at: r.index) } }
-                    entryToDelete = nil
-                }
-                Button("취소", role: .cancel) { entryToDelete = nil }
-            } message: {
-                if let r = entryToDelete, let g = goal, r.log.items.indices.contains(r.index) {
-                    let e = r.log.items[r.index]
-                    Text("\(dayLabel(r.log.date)) \(e.note.isEmpty ? "" : e.note + " ")\(GoalLogic.signed(e.amount, g.unit)) 내역을 지울까요?")
-                }
-            }
-            .onAppear { note = goal.flatMap { model.todayLog($0)?.note } ?? "" }
         }
+        .alert("목표 삭제", isPresented: $askDeleteGoal) {
+            Button("삭제", role: .destructive) {
+                if let g = goal {
+                    Task {
+                        await model.deleteGoal(g)
+                        dismiss()
+                    }
+                }
+            }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("이 목표와 지금까지의 기록을 모두 지울까요?")
+        }
+        .sheet(isPresented: $showEdit) {
+            if let g = goal { GoalEditView(goal: g) }
+        }
+        .sheet(isPresented: $showPlan) {
+            if let g = goal { GoalPlanSheet(goal: g) }
+        }
+        .alert("기록 삭제", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } })) {
+            Button("삭제", role: .destructive) {
+                if let l = toDelete { Task { await model.deleteGoalLog(l) } }
+                toDelete = nil
+            }
+            Button("취소", role: .cancel) { toDelete = nil }
+        } message: {
+            if let l = toDelete { Text("\(dayLabel(l.date)) 기록을 지울까요?") }
+        }
+        .sheet(item: $entryRequest) { r in
+            if let g = goal { EntrySheet(goal: g, outgoing: r.outgoing, edit: r.edit) }
+        }
+        .alert("내역 삭제", isPresented: Binding(get: { entryToDelete != nil }, set: { if !$0 { entryToDelete = nil } })) {
+            Button("삭제", role: .destructive) {
+                if let r = entryToDelete { Task { await model.removeEntry(r.log, at: r.index) } }
+                entryToDelete = nil
+            }
+            Button("취소", role: .cancel) { entryToDelete = nil }
+        } message: {
+            if let r = entryToDelete, let g = goal, r.log.items.indices.contains(r.index) {
+                let e = r.log.items[r.index]
+                Text("\(dayLabel(r.log.date)) \(e.note.isEmpty ? "" : e.note + " ")\(GoalLogic.signed(e.amount, g.unit)) 내역을 지울까요?")
+            }
+        }
+        .onAppear { note = goal.flatMap { model.todayLog($0)?.note } ?? "" }
     }
 
     private func dayLabel(_ key: String) -> String {
@@ -360,16 +398,9 @@ struct GoalDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if ledger {
-                    Picker("보기", selection: $showLedger) {
-                        Text("요약").tag(false)
-                        Text("가계부").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                }
-                if ledger && showLedger {
+                    // 위: 핵심 숫자 · 아래: 은행 내역식 가계부 (요약/가계부 탭을 하나로)
+                    GoalLedgerHero(goal: g, logs: model.goalLogs, today: today)
                     GoalLedgerList(goal: g, logs: logs,
-                                   onIn: { entryRequest = EntryRequest(outgoing: false) },
-                                   onOut: { entryRequest = EntryRequest(outgoing: true) },
                                    onEdit: { log, i in entryRequest = EntryRequest(outgoing: (log.items[safe: i]?.amount ?? 0) < 0, edit: EntryRef(log: log, index: i)) },
                                    onDelete: { log, i in entryToDelete = EntryRef(log: log, index: i) })
                 } else {
@@ -484,15 +515,6 @@ struct GoalDetailView: View {
                 }
                 }
                 }
-
-                // 목표 삭제 (실수로 눌리지 않게 맨 아래에 따로 둔다)
-                Button(role: .destructive) { askDeleteGoal = true } label: {
-                    Label("이 목표 삭제", systemImage: "trash")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity).padding(.vertical, 12)
-                }
-                .buttonStyle(.bordered).tint(.red)
-                .padding(.top, 24)
             }
             .padding(16)
             .frame(maxWidth: 700)
@@ -621,6 +643,146 @@ struct GoalLedgerToday: View {
     }
 }
 
+/// 상세 페이지 위쪽: 모은 돈 · 진행 막대 · D-day / 하루 기준 · 오늘 · 계획 대비 / 💡 한 줄
+struct GoalLedgerHero: View {
+    let goal: Goal
+    let logs: [GoalLog]
+    let today: GoalLog?
+
+    var body: some View {
+        let p: GoalLogic.Progress = GoalLogic.progress(goal, logs)
+        let money: Bool = goal.unit == "원"
+        let pct: String = String(Int(p.ratio * 100)) + "% · 목표 " + GoalLogic.amount(goal.target, goal.unit)
+        let dday: String = heroDday()
+        let base: Double? = GoalLogic.dailyBase(goal)
+        let todaySum: Double = todayTotal()
+        let planned: Double? = GoalLogic.planned(goal)
+        let diff: Double? = planned.map { p.current - $0 }
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(money ? "지금까지 모은 돈" : "지금까지 쌓은 기록").font(.caption).opacity(0.85)
+                Text(GoalLogic.total(p.current, goal.unit)).font(.system(size: 30, weight: .heavy))
+                    .minimumScaleFactor(0.6).lineLimit(1)
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.25))
+                        Capsule().fill(Color(red: 0.99, green: 0.83, blue: 0.30))
+                            .frame(width: max(0, min(1, p.ratio)) * geo.size.width)
+                    }
+                }
+                .frame(height: 8)
+                .padding(.top, 4)
+                HStack {
+                    Text(pct)
+                    Spacer()
+                    Text(dday)
+                }
+                .font(.caption.weight(.semibold))
+            }
+            .foregroundColor(.white)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(LinearGradient(colors: [Color(red: 0.36, green: 0.33, blue: 0.94), Color(red: 0.26, green: 0.22, blue: 0.79)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing))
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+
+            HStack(spacing: 8) {
+                stat("하루 기준", base.map { GoalLogic.plainAmount($0) } ?? "—", .primary)
+                stat("오늘", today == nil ? "—" : GoalLogic.signedPlain(todaySum), today == nil ? .subText : ledgerColor(todaySum))
+                stat("계획 대비", diff.map { GoalLogic.signedPlain($0) } ?? "—", diff.map { ledgerColor($0) } ?? .subText)
+            }
+
+            if let pace = GoalLogic.pace(goal, p) {
+                Text("💡 " + pace)
+                    .font(.footnote.weight(.semibold)).foregroundColor(.onBrandContainer)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12).padding(.vertical, 9)
+                    .background(Color.brandContainer)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            } else if goal.endEpochDay < 0 {
+                Text("💡 기한을 정하면 하루에 얼마씩 해야 하는지 알려 드려요 (⋯ › 목표 수정)")
+                    .font(.footnote).foregroundColor(.subText)
+            }
+        }
+    }
+
+    private func todayTotal() -> Double {
+        var t: Double = 0
+        for e in today?.items ?? [] { t += e.amount }
+        return t
+    }
+
+    private func heroDday() -> String {
+        guard goal.endEpochDay >= 0 else { return "기한 없음" }
+        let end: Date = GoalLogic.date(fromEpochDay: goal.endEpochDay)
+        let d: String = GoalLogic.dDay(goal) ?? ""
+        return d + " · " + Self.short.string(from: end)
+    }
+
+    private static let short: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ko_KR")
+        f.dateFormat = "yyyy.M.d"
+        return f
+    }()
+
+    private func stat(_ key: String, _ value: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(key).font(.caption2).foregroundColor(.subText)
+            Text(value).font(.subheadline.weight(.heavy)).foregroundColor(color)
+                .minimumScaleFactor(0.6).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10).padding(.vertical, 9)
+        .background(Color.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.cardBorder, lineWidth: 1))
+    }
+}
+
+/// ⋯ › 자세한 계획 보기
+struct GoalPlanSheet: View {
+    let goal: Goal
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let p: GoalLogic.Progress = GoalLogic.progress(goal, model.goalLogs)
+        NavigationStack {
+            List {
+                Section("진행") {
+                    KeyValueRow(key: "진행률", value: String(Int(p.ratio * 100)) + "%")
+                    KeyValueRow(key: goal.unit == "원" ? "모은 돈" : "지금까지", value: GoalLogic.amount(p.current, goal.unit))
+                    KeyValueRow(key: "목표", value: GoalLogic.amount(goal.target, goal.unit))
+                    if let r = GoalLogic.remaining(goal, p) { Text(r).font(.subheadline) }
+                }
+                if let base = GoalLogic.dailyBase(goal) {
+                    Section("계획") {
+                        KeyValueRow(key: "하루 기준", value: GoalLogic.amount(base, goal.unit))
+                        KeyValueRow(key: "한 달 기준 (30일)", value: GoalLogic.amount(base * 30, goal.unit))
+                        KeyValueRow(key: "오늘까지 계획 (" + String(GoalLogic.dayNumber(goal)) + "일째)",
+                                    value: GoalLogic.amount(GoalLogic.planned(goal) ?? 0, goal.unit))
+                        if let t = GoalLogic.planText(goal, p) { Text(t).font(.subheadline.weight(.semibold)) }
+                        if let pace = GoalLogic.pace(goal, p) { Text("💡 " + pace).font(.subheadline) }
+                    }
+                }
+                Section("기간 · 알림") {
+                    KeyValueRow(key: "시작", value: Fmt.date.string(from: GoalLogic.date(fromEpochDay: GoalLogic.startDay(goal))))
+                    KeyValueRow(key: "기한", value: goal.endEpochDay >= 0
+                                ? Fmt.year.string(from: GoalLogic.date(fromEpochDay: goal.endEpochDay)) + " "
+                                    + Fmt.date.string(from: GoalLogic.date(fromEpochDay: goal.endEpochDay)) + " · " + (GoalLogic.dDay(goal) ?? "")
+                                : "기한 없음")
+                    KeyValueRow(key: "매일 알림", value: goal.remindOn ? GoalEditView.timeText(goal.remindMinute) : "끔")
+                }
+            }
+            .navigationTitle("자세한 계획")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("닫기") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
 struct LedgerDay: Identifiable {
     let key: String
     let rows: [GoalLogic.LedgerRow]
@@ -631,8 +793,6 @@ struct LedgerDay: Identifiable {
 struct GoalLedgerList: View {
     let goal: Goal
     let logs: [GoalLog]
-    var onIn: () -> Void = {}
-    var onOut: () -> Void = {}
     let onEdit: (GoalLog, Int) -> Void
     let onDelete: (GoalLog, Int) -> Void
     @State private var kind = 0          // 0 전체 · 1 입금 · 2 출금
@@ -650,51 +810,14 @@ struct GoalLedgerList: View {
         let cal = Calendar.current
         let inMonth: [GoalLogic.LedgerRow] = rows(all, in: month)
         let shown: [GoalLogic.LedgerRow] = filtered(inMonth)
-        let monthIn: Double = total(inMonth, positive: true)
-        let monthOut: Double = total(inMonth, positive: false)
-        let balance: Double = all.first?.balance ?? 0
-        let money: Bool = goal.unit == "원"
         let thisMonth: Bool = cal.isDate(month, equalTo: Date(), toGranularity: .month)
         let days: [LedgerDay] = group(shown)
-        let monthName: String = thisMonth ? "이번 달" : Self.monthFmt.string(from: month)
-        let inText: String = monthName + " " + GoalLogic.inLabel(goal.unit) + " " + GoalLogic.signed(monthIn, goal.unit)
-        let outText: String = GoalLogic.outLabel(goal.unit) + " " + GoalLogic.signed(monthOut, goal.unit)
         let kindLabel: String = kind == 1 ? GoalLogic.inLabel(goal.unit) : GoalLogic.outLabel(goal.unit)
         let emptyText: String = all.isEmpty ? "아직 기록이 없어요. 위의 버튼으로 첫 기록을 남겨 보세요."
             : (kind == 0 ? "이 달에는 기록이 없어요." : "이 달에는 " + kindLabel + " 내역이 없어요.")
 
         VStack(alignment: .leading, spacing: 10) {
-            // 잔액 카드
-            VStack(alignment: .leading, spacing: 4) {
-                Text(money ? "지금까지 모은 돈 (잔액)" : "지금까지 쌓은 기록").font(.caption).opacity(0.85)
-                Text(GoalLogic.amount(balance, goal.unit)).font(.system(size: 28, weight: .heavy))
-                HStack(spacing: 14) {
-                    Text(inText)
-                    Text(outText)
-                }
-                .font(.caption.weight(.semibold))
-            }
-            .foregroundColor(.white)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(LinearGradient(colors: [Color(red: 0.36, green: 0.33, blue: 0.94), Color(red: 0.26, green: 0.22, blue: 0.79)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing))
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-
-            HStack(spacing: 8) {
-                Button(action: onIn) {
-                    Text("+ \(GoalLogic.inLabel(goal.unit))").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 12)
-                        .background(ledgerPlus).foregroundColor(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                Button(action: onOut) {
-                    Text("− \(GoalLogic.outLabel(goal.unit))").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 12)
-                        .foregroundColor(ledgerMinus)
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(ledgerMinus, lineWidth: 1.5))
-                }
-            }
-            .buttonStyle(.plain)
-
+            Text("가계부").font(.headline).padding(.top, 4)
             // 걸러 보기 · 달 고르기
             HStack(spacing: 6) {
                 filterChip("전체", 0)
@@ -815,7 +938,7 @@ struct GoalLedgerList: View {
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                     Text(r.entry.note.isEmpty ? label : r.entry.note).font(.subheadline.weight(.semibold)).foregroundColor(.primary)
                 }
-                Text("잔액 \(GoalLogic.amount(r.balance, goal.unit))").font(.caption2).foregroundColor(.subText)
+                Text("잔액 " + GoalLogic.total(r.balance, goal.unit)).font(.caption2).foregroundColor(.subText)
             }
             Spacer()
             Text(GoalLogic.signed(r.entry.amount, goal.unit)).font(.subheadline.weight(.heavy)).foregroundColor(ledgerColor(r.entry.amount))
@@ -1143,12 +1266,6 @@ struct GoalEditView: View {
 
                 if let error {
                     Section { Text(error).foregroundColor(.red) }
-                }
-
-                if goal != nil {
-                    Section {
-                        Button("목표 삭제", role: .destructive) { askDelete = true }
-                    }
                 }
             }
             .navigationTitle(goal == nil ? "목표 만들기" : "목표 수정")

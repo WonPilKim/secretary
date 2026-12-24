@@ -25,6 +25,19 @@ object GoalLogic {
         val loggedToday: Boolean,
     )
 
+    /** 상세 페이지 칸용 숫자 (단위 없이): 136,700 / 3.5 */
+    fun plainAmount(v: Double): String {
+        val a = abs(v)
+        val body = if (a == Math.floor(a)) formatInput(a.toLong().toString()) else "%.1f".format(a)
+        return (if (v < 0) "−" else "") + body
+    }
+
+    /** 단위 없이 부호 붙인 숫자: +150,000 / −42,000 */
+    fun signedPlain(v: Double): String = (if (v > 0) "+" else if (v < 0) "−" else "±") + plainAmount(abs(v))
+
+    /** 큰 숫자 표시: 원이면 −149,510원, 나머지는 amount 그대로 */
+    fun total(v: Double, unit: String): String = if (unit == "원") plainAmount(v) + "원" else amount(v, unit)
+
     // ── 은행 내역식 가계부 ──
 
     /** 새 내역 시각: 오늘이면 지금, 지난 날짜면 그날 지금 시각 (날짜별 정렬이 맞도록) */

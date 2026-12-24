@@ -223,6 +223,23 @@ enum GoalLogic {
         return sign + body
     }
 
+    /// 상세 페이지 칸용 숫자 (단위 없이): 136,700 / 3.5
+    static func plainAmount(_ v: Double) -> String {
+        let a = abs(v)
+        let body = a == a.rounded() ? formatInput(String(Int64(a))) : String(format: "%.1f", a)
+        return (v < 0 ? "−" : "") + body
+    }
+
+    /// 단위 없이 부호 붙인 숫자: +150,000 / −42,000
+    static func signedPlain(_ v: Double) -> String {
+        (v > 0 ? "+" : (v < 0 ? "−" : "±")) + plainAmount(abs(v))
+    }
+
+    /// 큰 숫자 표시: 원이면 −149,510원, 나머지는 amount 그대로
+    static func total(_ v: Double, _ unit: String) -> String {
+        unit == "원" ? plainAmount(v) + "원" : amount(v, unit)
+    }
+
     /// 달력 칸용 짧은 숫자: +15만, −2만, +1.2억, +3,000
     static func compact(_ v: Double) -> String {
         let sign = v < 0 ? "−" : "+"

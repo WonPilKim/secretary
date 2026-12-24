@@ -8,7 +8,8 @@ struct ScheduleTabView: View {
     @State private var month = Date()
     /// 달력 위 [일정 | 목표] 보기
     @State private var goalView = false
-    @State private var openedGoal: Goal?
+    /// 목표 기록을 누르면 목표 상세 페이지로 넘어간다
+    @State private var path: [String] = []
 
     private var items: [Schedule] { model.items(on: day) }
 
@@ -22,6 +23,7 @@ struct ScheduleTabView: View {
     }
 
     var body: some View {
+        NavigationStack(path: $path) {
         ZStack(alignment: .bottomTrailing) {
             TabScreen {
                 ScreenHeader(title: "일정", subtitle: Fmt.year.string(from: day))
@@ -73,10 +75,10 @@ struct ScheduleTabView: View {
                             Text("이 날은 목표 기록이 없어요.").font(.subheadline).foregroundColor(.subText)
                         }
                         ForEach(dayGoals) { x in
-                            GoalDayRow(goal: x.goal, log: x.log).onTapGesture { openedGoal = x.goal }
+                            GoalDayRow(goal: x.goal, log: x.log).onTapGesture { path.append(x.goal.id) }
                         }
                         ForEach(model.goals.filter { GoalLogic.isLedger($0) && $0.unit == "원" }) { g in
-                            GoalMonthSummary(goal: g, logs: model.goalLogs, month: month).onTapGesture { openedGoal = g }
+                            GoalMonthSummary(goal: g, logs: model.goalLogs, month: month).onTapGesture { path.append(g.id) }
                         }
                     }
                     .padding(.horizontal, 16)
@@ -95,7 +97,7 @@ struct ScheduleTabView: View {
                         if !dayGoals.isEmpty {
                             Text("🚩 목표 기록").font(.subheadline.weight(.bold)).padding(.top, 6)
                             ForEach(dayGoals) { x in
-                                GoalDayRow(goal: x.goal, log: x.log).onTapGesture { openedGoal = x.goal }
+                                GoalDayRow(goal: x.goal, log: x.log).onTapGesture { path.append(x.goal.id) }
                             }
                         }
                     }
@@ -115,8 +117,9 @@ struct ScheduleTabView: View {
             }
             .padding(20)
         }
+        .navigationDestination(for: String.self) { id in GoalDetailView(goalId: id) }
+        }
         .sheet(item: $editing) { s in ScheduleEditView(existing: s, day: s.startAt) }
-        .sheet(item: $openedGoal) { g in GoalDetailView(goalId: g.id) }
         .sheet(isPresented: $model.openNewSchedule) { ScheduleEditView(existing: nil, day: day) }
     }
 }
