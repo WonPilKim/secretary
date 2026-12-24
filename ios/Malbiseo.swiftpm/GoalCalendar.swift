@@ -67,6 +67,7 @@ struct GoalMonthCalendar: View {
     let focus: Goal?
     @Binding var day: Date
     @Binding var month: Date
+    @State private var showYearMonth = false
 
     private var cal: Calendar {
         var c = Calendar(identifier: .gregorian)
@@ -123,12 +124,20 @@ struct GoalMonthCalendar: View {
                 Button { move(-1) } label: { Image(systemName: "chevron.left").padding(8) }
                     .accessibilityLabel("이전 달")
                 Spacer()
-                Text(title).font(.headline.bold())
+                // 제목을 누르면 연·월 고르기 (일정 달력과 같음)
+                Button { showYearMonth = true } label: {
+                    HStack(spacing: 4) {
+                        Text(title).font(.title3.bold()).foregroundColor(.primary)
+                        Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundColor(.brand)
+                    }
+                }
+                .accessibilityLabel(title + ", 연·월 고르기")
                 Spacer()
                 Button { move(1) } label: { Image(systemName: "chevron.right").padding(8) }
                     .accessibilityLabel("다음 달")
             }
             .foregroundColor(.brand)
+            .padding(.bottom, 10)
 
             HStack(spacing: 0) {
                 ForEach(0..<7, id: \.self) { i in
@@ -152,6 +161,7 @@ struct GoalMonthCalendar: View {
                 }
             }
         }
+        .sheet(isPresented: $showYearMonth) { YearMonthSheet(month: $month, day: $day) }
         .gesture(DragGesture(minimumDistance: 30).onEnded { v in
             if v.translation.width < -60 { move(1) } else if v.translation.width > 60 { move(-1) }
         })

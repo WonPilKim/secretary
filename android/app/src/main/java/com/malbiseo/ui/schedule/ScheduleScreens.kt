@@ -286,7 +286,7 @@ private fun MonthCalendar(
             }
         }
 
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp)) {
             listOf("일", "월", "화", "수", "목", "금", "토").forEachIndexed { i, d ->
                 Text(
                     d,
@@ -807,7 +807,7 @@ fun ScheduleEditScreen(id: Long, initialEpochDay: Long, onDone: () -> Unit) {
 
 /** 달력 제목을 눌렀을 때: 연도 ‹ › + 12달 중 고르기 */
 @Composable
-private fun YearMonthDialog(
+fun YearMonthDialog(
     initial: YearMonth,
     onPick: (YearMonth) -> Unit,
     onToday: () -> Unit,

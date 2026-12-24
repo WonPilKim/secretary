@@ -112,6 +112,24 @@ fun GoalListScreen(onOpen: (Long) -> Unit, onAdd: () -> Unit, onEdit: (Long) -> 
     var dayRecord by remember { mutableStateOf<DayRecord?>(null) }
     val day = LocalDate.ofEpochDay(dayEpoch)
     val month = java.time.YearMonth.of(monthKey / 12, monthKey % 12 + 1)
+    var showYearMonth by remember { mutableStateOf(false) }
+    if (showYearMonth) {
+        com.malbiseo.ui.schedule.YearMonthDialog(
+            initial = month,
+            onPick = { ym ->
+                showYearMonth = false
+                monthKey = ym.year * 12 + ym.monthValue - 1
+                dayEpoch = (if (ym == java.time.YearMonth.now()) LocalDate.now() else ym.atDay(1)).toEpochDay()
+            },
+            onToday = {
+                showYearMonth = false
+                val now = LocalDate.now()
+                monthKey = now.year * 12 + now.monthValue - 1
+                dayEpoch = now.toEpochDay()
+            },
+            onDismiss = { showYearMonth = false },
+        )
+    }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -140,6 +158,7 @@ fun GoalListScreen(onOpen: (Long) -> Unit, onAdd: () -> Unit, onEdit: (Long) -> 
                                     val m = java.time.YearMonth.of(monthKey / 12, monthKey % 12 + 1)
                                     dayEpoch = (if (m == java.time.YearMonth.now()) LocalDate.now() else m.atDay(1)).toEpochDay()
                                 },
+                                onTitleClick = { showYearMonth = true },
                             )
                         }
                     }
@@ -1556,6 +1575,7 @@ private fun GoalMonthCalendar(
     selected: LocalDate,
     onSelect: (LocalDate) -> Unit,
     onMove: (Int) -> Unit,
+    onTitleClick: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val today = LocalDate.now()
@@ -1572,11 +1592,14 @@ private fun GoalMonthCalendar(
     Column(Modifier.padding(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { onMove(-1) }) { Text("‹", fontSize = 22.sp, color = colors.primary) }
-            Text("${month.year}년 ${month.monthValue}월", style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            // 제목을 누르면 연·월 고르기 (일정 달력과 같음)
+            androidx.compose.material3.TextButton(onClick = onTitleClick, modifier = Modifier.weight(1f)) {
+                Text("${month.year}년 ${month.monthValue}월", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                Text(" ⌄", style = MaterialTheme.typography.titleSmall, color = colors.primary)
+            }
             IconButton(onClick = { onMove(1) }) { Text("›", fontSize = 22.sp, color = colors.primary) }
         }
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp)) {
             listOf("일", "월", "화", "수", "목", "금", "토").forEachIndexed { i, w ->
                 Text(w, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     style = MaterialTheme.typography.labelSmall,

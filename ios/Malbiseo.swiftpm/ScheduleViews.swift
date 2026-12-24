@@ -156,6 +156,7 @@ struct MonthCalendarView: View {
                     .accessibilityLabel("다음 달")
             }
             .foregroundColor(.brand)
+            .padding(.bottom, 10)
 
             HStack(spacing: 0) {
                 ForEach(Array(["일", "월", "화", "수", "목", "금", "토"].enumerated()), id: \.offset) { i, w in
