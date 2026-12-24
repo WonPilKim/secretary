@@ -142,6 +142,7 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit, onOpenGoal: (Long
     val itemsByDay = remember(monthItems) { monthItems.sortedBy { it.startAt }.groupBy { it.startAt.toLocalDate() } }
     val dayItems = remember(monthItems, selectedDay) { monthItems.filter { it.startAt.toLocalDate() == selected } }
 
+    var showYearMonth by remember { mutableStateOf(false) }
     fun moveMonth(delta: Int) {
         monthKey += delta
         val m = monthOf(monthKey)
@@ -152,9 +153,21 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit, onOpenGoal: (Long
         selectedDay = date.toEpochDay()
     }
 
+    if (showYearMonth) {
+        YearMonthDialog(
+            initial = month,
+            onPick = { ym ->
+                showYearMonth = false
+                moveMonth(ym.year * 12 + ym.monthValue - 1 - (month.year * 12 + month.monthValue - 1))
+            },
+            onToday = { showYearMonth = false; jumpTo(today) },
+            onDismiss = { showYearMonth = false },
+        )
+    }
+
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            ScreenHeader("일정", subtitle = "${month.year}년") {
+            ScreenHeader("일정") {
                 if (selected != today) {
                     TextButton(onClick = { jumpTo(today) }) { Text("오늘") }
                 }
@@ -170,13 +183,7 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit, onOpenGoal: (Long
                     itemsByDay = itemsByDay,
                     onSelect = { selectedDay = it.toEpochDay() },
                     onMove = { moveMonth(it) },
-                    onTitleClick = {
-                        DatePickerDialog(
-                            context,
-                            { _, y, m, d -> jumpTo(LocalDate.of(y, m + 1, d)) },
-                            selected.year, selected.monthValue - 1, selected.dayOfMonth,
-                        ).show()
-                    },
+                    onTitleClick = { showYearMonth = true },
                 )
             }
 
@@ -266,11 +273,13 @@ private fun MonthCalendar(
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "이전 달")
             }
             TextButton(onClick = onTitleClick, modifier = Modifier.weight(1f)) {
+                // 제목을 누르면 연·월 고르기 (⌄ 가 눌러진다는 표시)
                 Text(
-                    "${month.monthValue}월",
+                    "${month.year}년 ${month.monthValue}월",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                Text(" ⌄", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             }
             IconButton(onClick = { onMove(1) }) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "다음 달")
@@ -794,4 +803,53 @@ fun ScheduleEditScreen(id: Long, initialEpochDay: Long, onDone: () -> Unit) {
             onDismiss = { askDelete = false },
         )
     }
+}
+
+/** 달력 제목을 눌렀을 때: 연도 ‹ › + 12달 중 고르기 */
+@Composable
+private fun YearMonthDialog(
+    initial: YearMonth,
+    onPick: (YearMonth) -> Unit,
+    onToday: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var year by remember { mutableIntStateOf(initial.year) }
+    var mon by remember { mutableIntStateOf(initial.monthValue) }
+    val colors = MaterialTheme.colorScheme
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("연·월 고르기") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { year-- }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "이전 해") }
+                    Text("${year}년", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    IconButton(onClick = { year++ }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "다음 해") }
+                }
+                for (r in 0 until 3) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (c in 1..4) {
+                            val m = r * 4 + c
+                            val on = m == mon
+                            androidx.compose.material3.FilterChip(
+                                selected = on,
+                                onClick = { mon = m },
+                                label = { Text("${m}월", modifier = Modifier.fillMaxWidth(),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onPick(YearMonth.of(year, mon)) }) { Text("${year}년 ${mon}월로 이동") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onToday) { Text("오늘", color = colors.primary) }
+                TextButton(onClick = onDismiss) { Text("취소") }
+            }
+        },
+    )
 }

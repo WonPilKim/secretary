@@ -12,7 +12,7 @@ struct ScheduleTabView: View {
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             TabScreen {
-                ScreenHeader(title: "일정", subtitle: Fmt.year.string(from: day))
+                ScreenHeader(title: "일정")
 
                 // 목표 기록은 목표 탭의 목표 달력에서 본다. 여기는 일정만
                 MonthCalendarView(day: $day, month: $month, schedules: model.schedules)
@@ -83,6 +83,7 @@ struct MonthCalendarView: View {
     var goals: [Goal] = []
     var goalLogs: [GoalLog] = []
     var goalView = false
+    @State private var showYearMonth = false
 
     private var cal: Calendar {
         var c = Calendar(identifier: .gregorian)
@@ -133,7 +134,15 @@ struct MonthCalendarView: View {
                 Button { move(-1) } label: { Image(systemName: "chevron.left").padding(8) }
                     .accessibilityLabel("이전 달")
                 Spacer()
-                Text("\(cal.component(.month, from: monthStart))월").font(.title3.bold())
+                // 제목을 누르면 연·월 고르기 (⌄ 가 눌러진다는 표시)
+                Button { showYearMonth = true } label: {
+                    HStack(spacing: 4) {
+                        Text(String(cal.component(.year, from: monthStart)) + "년 " + String(cal.component(.month, from: monthStart)) + "월")
+                            .font(.title3.bold()).foregroundColor(.primary)
+                        Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundColor(.brand)
+                    }
+                }
+                .accessibilityLabel(String(cal.component(.year, from: monthStart)) + "년 " + String(cal.component(.month, from: monthStart)) + "월, 연·월 고르기")
                 Spacer()
                 Button { move(1) } label: { Image(systemName: "chevron.right").padding(8) }
                     .accessibilityLabel("다음 달")
@@ -166,6 +175,7 @@ struct MonthCalendarView: View {
         .gesture(DragGesture(minimumDistance: 30).onEnded { v in
             if v.translation.width < -60 { move(1) } else if v.translation.width > 60 { move(-1) }
         })
+        .sheet(isPresented: $showYearMonth) { YearMonthSheet(month: $month, day: $day) }
         .onAppear { month = day }
         .onChange(of: day) { new in
             if !cal.isDate(new, equalTo: month, toGranularity: .month) { month = new }
@@ -449,5 +459,61 @@ struct ScheduleEditView: View {
                             remindBeforeMin: remind, done: existing?.done ?? false)
         if await model.saveSchedule(item) { dismiss() } else { error = model.errorMessage ?? "저장하지 못했어요." }
         saving = false
+    }
+}
+
+/// 달력 제목을 눌렀을 때: 연·월 두 줄 휠로 골라 이동
+struct YearMonthSheet: View {
+    @Binding var month: Date
+    @Binding var day: Date
+    @Environment(\.dismiss) private var dismiss
+    @State private var year = 2026
+    @State private var mon = 1
+
+    var body: some View {
+        let years: [Int] = Array((Calendar.current.component(.year, from: Date()) - 10)...(Calendar.current.component(.year, from: Date()) + 10))
+        NavigationStack {
+            VStack(spacing: 16) {
+                HStack(spacing: 0) {
+                    Picker("연도", selection: $year) {
+                        ForEach(years, id: \.self) { y in Text(String(y) + "년").tag(y) }
+                    }
+                    .pickerStyle(.wheel)
+                    Picker("월", selection: $mon) {
+                        ForEach(1...12, id: \.self) { m in Text(String(m) + "월").tag(m) }
+                    }
+                    .pickerStyle(.wheel)
+                }
+                Button {
+                    if let d = Calendar.current.date(from: DateComponents(year: year, month: mon, day: 1)) {
+                        withAnimation { month = d }
+                    }
+                    dismiss()
+                } label: {
+                    Text(String(year) + "년 " + String(mon) + "월로 이동").font(.headline)
+                        .frame(maxWidth: .infinity).padding(.vertical, 13)
+                        .background(Color.brand).foregroundColor(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .padding(.horizontal, 20)
+            }
+            .navigationTitle("연·월 고르기")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("오늘") {
+                        day = Date()
+                        month = Date()
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+        .onAppear {
+            year = Calendar.current.component(.year, from: month)
+            mon = Calendar.current.component(.month, from: month)
+        }
     }
 }
