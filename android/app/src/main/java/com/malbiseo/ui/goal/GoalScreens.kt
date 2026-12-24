@@ -704,9 +704,20 @@ private fun LedgerList(
                 TextButton(onClick = { month = month.plusMonths(1) }, enabled = !thisMonth, contentPadding = PaddingValues(4.dp)) { Text("›") }
             }
         }
+        if (kind != 0 && shown.isNotEmpty()) item {
+            val sum = shown.sumOf { it.entry.amount }
+            Row(Modifier.padding(horizontal = 4.dp)) {
+                Text("${if (kind == 1) GoalLogic.inLabel(goal.unit) else GoalLogic.outLabel(goal.unit)} 내역만 · ${shown.size}건", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("합계 ${GoalLogic.signed(sum, goal.unit)}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = signColor(sum))
+            }
+        }
         if (shown.isEmpty()) item {
             Text(
-                if (all.isEmpty()) "아직 기록이 없어요. 위의 버튼으로 첫 기록을 남겨 보세요." else "이 달에는 기록이 없어요.",
+                when {
+                    all.isEmpty() -> "아직 기록이 없어요. 위의 버튼으로 첫 기록을 남겨 보세요."
+                    kind == 0 -> "이 달에는 기록이 없어요."
+                    else -> "이 달에는 ${if (kind == 1) GoalLogic.inLabel(goal.unit) else GoalLogic.outLabel(goal.unit)} 내역이 없어요."
+                },
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,

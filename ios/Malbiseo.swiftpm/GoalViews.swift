@@ -711,8 +711,19 @@ struct GoalLedgerList: View {
             .buttonStyle(.plain)
             .foregroundColor(.brand)
 
+            if kind != 0 && !shown.isEmpty {
+                let sum = shown.reduce(0) { $0 + $1.entry.amount }
+                HStack {
+                    Text("\(kind == 1 ? GoalLogic.inLabel(goal.unit) : GoalLogic.outLabel(goal.unit)) 내역만 · \(shown.count)건")
+                        .font(.footnote.weight(.semibold))
+                    Spacer()
+                    Text("합계 \(GoalLogic.signed(sum, goal.unit))").font(.footnote.weight(.heavy)).foregroundColor(ledgerColor(sum))
+                }
+                .padding(.horizontal, 4)
+            }
             if shown.isEmpty {
-                Text(all.isEmpty ? "아직 기록이 없어요. 위의 버튼으로 첫 기록을 남겨 보세요." : "이 달에는 기록이 없어요.")
+                Text(all.isEmpty ? "아직 기록이 없어요. 위의 버튼으로 첫 기록을 남겨 보세요."
+                     : (kind == 0 ? "이 달에는 기록이 없어요." : "이 달에는 \(kind == 1 ? GoalLogic.inLabel(goal.unit) : GoalLogic.outLabel(goal.unit)) 내역이 없어요."))
                     .font(.subheadline).foregroundColor(.subText).padding(.vertical, 20)
                     .frame(maxWidth: .infinity)
             }
