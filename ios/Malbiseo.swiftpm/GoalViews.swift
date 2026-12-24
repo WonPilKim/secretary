@@ -39,25 +39,11 @@ struct GoalTabView: View {
                     }
                     GoalDayPanel(goals: model.goals, focus: focus, day: day,
                                  onOpen: { g in path.append(g.id) },
-                                 onRecord: { r in dayRecord = r })
+                                 onRecord: { r in dayRecord = r },
+                                 onEdit: { g in editing = g },
+                                 onDelete: { g in goalToDelete = g })
                         .padding(.horizontal, 16)
-                    Text("내 목표").font(.headline).padding(.horizontal, 20).padding(.top, 6)
-                    LazyVStack(spacing: 10) {
-                        ForEach(model.goals) { g in
-                            GoalCard(goal: g, logs: model.goalLogs,
-                                     onOpen: { path.append(g.id) },
-                                     onEdit: { editing = g },
-                                     onDelete: { goalToDelete = g },
-                                     onQuick: {
-                                         if g.isHabit {
-                                             let done = GoalLogic.progress(g, model.goalLogs).loggedToday
-                                             Task { await model.setHabit(g, done: !done) }
-                                         } else {
-                                             recordText = ""
-                                             recordFor = g
-                                         }
-                                     })
-                        }
+                    VStack {
                         Text("🎤 비서에게 \"오늘 5만 원 저축했어\", \"병원비로 3만 원 뺐어\", \"운동했어\", \"몸무게 72키로\"처럼 말해도 기록돼요.")
                             .font(.footnote).foregroundColor(.subText)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1192,20 +1178,19 @@ struct GoalEditView: View {
                 } header: { Text("목표") }
 
                 Section {
-                    Picker("기록 방식", selection: Binding(get: { habit }, set: { askMode($0 ? "habit" : "number") })) {
-                        Text("숫자 목표").tag(false)
-                        Text("매일 체크").tag(true)
+                    // 한 번에 고르는 3가지: 모으기·쌓기 / 현재 값 / 매일 체크
+                    Picker("기록 방식", selection: Binding(get: { habit ? 2 : (cumulative ? 0 : 1) },
+                                                       set: { askMode($0 == 2 ? "habit" : ($0 == 0 ? "cumulative" : "current")) })) {
+                        Text("💰 모으기·쌓기").tag(0)
+                        Text("⚖️ 현재 값").tag(1)
+                        Text("✅ 매일 체크").tag(2)
                     }
                     .pickerStyle(.segmented)
+                    Text(habit ? "했는지 안 했는지만 매일 체크해요. 며칠째 이어 가는지 세어 드려요."
+                         : (cumulative ? "저축·달리기·독서처럼 넣은 만큼 더해서 목표까지 얼마나 왔는지 보여 줘요."
+                                       : "체중·체지방률처럼 그날 값을 적으면, 시작 값에서 목표까지 얼마나 왔는지 보여 줘요."))
+                        .font(.footnote).foregroundColor(.subText)
                     if !habit {
-                        Picker("방식", selection: Binding(get: { cumulative }, set: { askMode($0 ? "cumulative" : "current") })) {
-                            Text("쌓아가기 (저축)").tag(true)
-                            Text("현재 값 (체중)").tag(false)
-                        }
-                        .pickerStyle(.segmented)
-                        Text(cumulative ? "매일 넣은 만큼 더해서 목표까지 얼마나 왔는지 보여 줘요."
-                                        : "매일 그날 값을 적으면, 시작 값에서 목표 값까지 얼마나 왔는지 보여 줘요.")
-                            .font(.footnote).foregroundColor(.subText)
                         VStack(alignment: .leading, spacing: 8) {
                             Text("단위")
                             ScrollView(.horizontal, showsIndicators: false) {
@@ -1344,9 +1329,8 @@ struct GoalEditView: View {
         let same: Bool
         switch mode {
         case "habit": same = habit
-        case "number": same = !habit
-        case "cumulative": same = cumulative
-        default: same = !cumulative
+        case "cumulative": same = !habit && cumulative
+        default: same = !habit && !cumulative
         }
         if same { return }
         // 아무것도 안 적었으면 묻지 않고 바로 바꾼다
@@ -1360,28 +1344,23 @@ struct GoalEditView: View {
     private func applyMode(_ mode: String) {
         switch mode {
         case "habit": habit = true
-        case "number": habit = false
-        case "cumulative": cumulative = true
-        default: cumulative = false
+        case "cumulative": habit = false; cumulative = true
+        default: habit = false; cumulative = false
         }
         targetText = ""
         startText = ""
-        if mode == "habit" || mode == "number" || mode == "cumulative" {
-            if !customUnit || mode != "cumulative" { unit = "원" }
-            customUnit = customUnit && mode == "cumulative"
-        }
         // 현재 값(체중 등)에는 원이 맞지 않는다: kg로 시작
-        if mode == "current" && !customUnit && !GoalLogic.currentUnits.contains(unit) { unit = "kg" }
+        unit = mode == "current" ? "kg" : "원"
+        customUnit = false
         error = nil
     }
 
     private func modeMessage(_ mode: String) -> String {
         let text: String
         switch mode {
-        case "habit": text = "숫자 목표에서 매일 체크로 바꾸면 지금 적은 목표 값, 단위, 시작 값이 지워져요."
-        case "number": text = "매일 체크에서 숫자 목표로 바꾸면 지금 적은 목표 일수가 지워져요."
-        case "cumulative": text = "현재 값에서 쌓아가기로 바꾸면 지금 적은 목표 값과 시작 값이 지워져요."
-        default: text = "쌓아가기에서 현재 값으로 바꾸면 지금 적은 목표 값과 시작 값이 지워져요."
+        case "habit": text = "매일 체크로 바꾸면 지금 적은 목표 값과 단위가 지워져요."
+        case "cumulative": text = "모으기·쌓기로 바꾸면 지금 적은 목표 값이 지워지고 단위는 원으로 바뀌어요."
+        default: text = "현재 값으로 바꾸면 지금 적은 목표 값이 지워지고 단위는 kg로 바뀌어요."
         }
         return goal == nil ? text : text + "\n지금까지의 기록은 그대로 남아요."
     }

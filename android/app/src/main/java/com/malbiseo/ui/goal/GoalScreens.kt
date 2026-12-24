@@ -153,23 +153,8 @@ fun GoalListScreen(onOpen: (Long) -> Unit, onAdd: () -> Unit, onEdit: (Long) -> 
                                 GoalRecorder.setHabit(context, repo, g, logs.firstOrNull { it.goalId == g.id && it.date == key }, done, date = key)
                             },
                             onRecord = { dayRecord = it },
-                        )
-                    }
-                    item(key = "mine") { Text("내 목표", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp)) }
-                    items(list, key = { it.id }) { g ->
-                        val p = GoalLogic.progress(g, logs)
-                        val todayLog = logs.firstOrNull { it.goalId == g.id && it.date == GoalLogic.today() }
-                        GoalCard(
-                            goal = g,
-                            progress = p,
-                            logs = logs,
-                            onClick = { onOpen(g.id) },
-                            onEdit = { onEdit(g.id) },
-                            onDelete = { goalToDelete = g },
-                            onQuick = {
-                                if (g.isHabit) GoalRecorder.setHabit(context, repo, g, todayLog, done = !p.loggedToday)
-                                else recordFor = g
-                            },
+                            onEdit = { onEdit(it.id) },
+                            onDelete = { goalToDelete = it },
                         )
                     }
                     item {
@@ -1161,27 +1146,22 @@ fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
     fun applyMode(mode: String) {
         when (mode) {
             "habit" -> habit = true
-            "number" -> habit = false
-            "cumulative" -> cumulative = true
-            "current" -> cumulative = false
+            "cumulative" -> { habit = false; cumulative = true }
+            else -> { habit = false; cumulative = false }
         }
         targetText = ""
         startText = ""
-        if (mode == "habit" || mode == "number" || mode == "cumulative") {
-            if (!customUnit || mode != "cumulative") unit = "원"
-            customUnit = customUnit && mode == "cumulative"
-        }
         // 현재 값(체중 등)에는 원이 맞지 않는다: kg로 시작
-        if (mode == "current" && !customUnit && unit !in GoalLogic.currentUnits) unit = "kg"
+        unit = if (mode == "current") "kg" else "원"
+        customUnit = false
         error = null
     }
 
     fun askMode(mode: String) {
         val same = when (mode) {
             "habit" -> habit
-            "number" -> !habit
-            "cumulative" -> cumulative
-            else -> !cumulative
+            "cumulative" -> !habit && cumulative
+            else -> !habit && !cumulative
         }
         if (same) return
         // 아무것도 안 적었으면 묻지 않고 바로 바꾼다
@@ -1277,22 +1257,23 @@ fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
             }
 
             Text("기록 방식", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !habit, onClick = { askMode("number") }, label = { Text("숫자 목표") })
-                FilterChip(selected = habit, onClick = { askMode("habit") }, label = { Text("매일 체크") })
+            // 한 번에 고르는 3가지: 모으기·쌓기 / 현재 값 / 매일 체크
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !habit && cumulative, onClick = { askMode("cumulative") }, label = { Text("💰 모으기·쌓기") })
+                FilterChip(selected = !habit && !cumulative, onClick = { askMode("current") }, label = { Text("⚖️ 현재 값") })
+                FilterChip(selected = habit, onClick = { askMode("habit") }, label = { Text("✅ 매일 체크") })
             }
+            Text(
+                when {
+                    habit -> "했는지 안 했는지만 매일 체크해요. 며칠째 이어 가는지 세어 드려요."
+                    cumulative -> "저축·달리기·독서처럼 넣은 만큼 더해서 목표까지 얼마나 왔는지 보여 줘요."
+                    else -> "체중·체지방률처럼 그날 값을 적으면, 시작 값에서 목표까지 얼마나 왔는지 보여 줘요."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             if (!habit) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = cumulative, onClick = { askMode("cumulative") }, label = { Text("쌓아가기 (저축)") })
-                    FilterChip(selected = !cumulative, onClick = { askMode("current") }, label = { Text("현재 값 (체중)") })
-                }
-                Text(
-                    if (cumulative) "매일 넣은 만큼 더해서 목표까지 얼마나 왔는지 보여 줘요."
-                    else "매일 그날 값을 적으면, 시작 값에서 목표 값까지 얼마나 왔는지 보여 줘요.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 Text("단위", style = MaterialTheme.typography.titleSmall)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     (if (cumulative) GoalLogic.cumulativeUnits else GoalLogic.currentUnits).forEach { u ->
@@ -1420,21 +1401,15 @@ fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
     }
 
     pendingMode?.let { mode ->
-        val (from, to) = when (mode) {
-            "habit" -> "숫자 목표" to "매일 체크로"
-            "number" -> "매일 체크" to "숫자 목표로"
-            "cumulative" -> "현재 값" to "쌓아가기로"
-            else -> "쌓아가기" to "현재 값으로"
-        }
-        val cleared = when (mode) {
-            "number" -> "지금 적은 목표 일수가"
-            "habit" -> "지금 적은 목표 값, 단위, 시작 값이"
-            else -> "지금 적은 목표 값과 시작 값이"
+        val msg = when (mode) {
+            "habit" -> "매일 체크로 바꾸면 지금 적은 목표 값과 단위가 지워져요."
+            "cumulative" -> "모으기·쌓기로 바꾸면 지금 적은 목표 값이 지워지고 단위는 원으로 바뀌어요."
+            else -> "현재 값으로 바꾸면 지금 적은 목표 값이 지워지고 단위는 kg로 바뀌어요."
         }
         val keep = if (!isNew) "\n지금까지의 기록은 그대로 남아요." else ""
         ConfirmDialog(
             title = "기록 방식을 바꿀까요?",
-            text = "${from}에서 $to 바꾸면 $cleared 지워져요.$keep",
+            text = "$msg$keep",
             confirmLabel = "바꾸기",
             onConfirm = { applyMode(mode); pendingMode = null },
             onDismiss = { pendingMode = null },
@@ -1709,6 +1684,8 @@ private fun GoalDayPanel(
     onOpen: (Goal) -> Unit,
     onHabit: (Goal, Boolean) -> Unit,
     onRecord: (DayRecord) -> Unit,
+    onEdit: (Goal) -> Unit = {},
+    onDelete: (Goal) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val key = day.toString()
@@ -1724,7 +1701,7 @@ private fun GoalDayPanel(
             if (focus == null && count > 0) Text("목표 ${count}개 기록", style = MaterialTheme.typography.labelMedium, color = colors.primary)
             if (focus != null) TextButton(onClick = { onOpen(focus) }) { Text("상세 페이지 ›") }
         }
-        if (future) {
+        if (future && focus != null && GoalLogic.isLedger(focus)) {
             Text("앞으로 올 날이라 아직 기록할 수 없어요.", color = colors.onSurfaceVariant)
             return@Column
         }
@@ -1767,33 +1744,77 @@ private fun GoalDayPanel(
                         g.isHabit -> l.note.ifBlank { "했어요" }
                         else -> l.note.ifBlank { "기록했어요" }
                     }
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onOpen(g) }.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        GoalIcon(g, goals)
-                        Column(Modifier.weight(1f)) {
-                            Text(g.title, fontWeight = FontWeight.Bold, maxLines = 1)
-                            Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1)
+                    // 목표 목록과 고른 날의 기록을 한 줄로: 이름 · D-day · ⋮ / 진행 막대 + 요약 / 그날 기록 + 버튼
+                    val p = GoalLogic.progress(g, logs)
+                    val c = goalColor(g, goals)
+                    var menu by remember(g.id) { mutableStateOf(false) }
+                    Column(Modifier.fillMaxWidth().clickable { onOpen(g) }.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GoalIcon(g, goals)
+                            Text(g.title, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                            GoalLogic.dDay(g)?.let { Pill(it) }
+                            Box {
+                                IconButton(onClick = { menu = true }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Filled.MoreVert, contentDescription = "${g.title} 메뉴", tint = colors.onSurfaceVariant)
+                                }
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("수정") },
+                                        leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                        onClick = { menu = false; onEdit(g) },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("삭제", color = colors.error) },
+                                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = colors.error) },
+                                        onClick = { menu = false; onDelete(g) },
+                                    )
+                                }
+                            }
                         }
-                        when {
-                            g.isHabit && has -> TextButton(onClick = { onHabit(g, false) }) {
-                                Text("✓ 했어요", fontWeight = FontWeight.ExtraBold, color = goalColor(g, goals))
+                        Row(Modifier.padding(start = 42.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!g.isHabit || g.target > 0) {
+                                Box(Modifier.width(90.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(colors.outlineVariant)) {
+                                    Box(Modifier.fillMaxWidth(p.ratio.toFloat().coerceIn(0.02f, 1f)).height(5.dp)
+                                        .clip(RoundedCornerShape(3.dp)).background(c))
+                                }
                             }
-                            g.isHabit -> Button(onClick = { onHabit(g, true) },
-                                colors = ButtonDefaults.buttonColors(containerColor = goalColor(g, goals))) { Text("했어요") }
-                            has && l != null && GoalLogic.isLedger(g) -> {
-                                val sum = l.items.sumOf { it.amount }
-                                Text(GoalLogic.signed(sum, g.unit), fontWeight = FontWeight.ExtraBold, color = signColor(sum))
+                            Text(rowSummary(g, p), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1)
+                        }
+                        Row(Modifier.padding(start = 42.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (future) "앞으로 올 날이에요" else detail, style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant, maxLines = 1, modifier = Modifier.weight(1f))
+                            if (!future) when {
+                                g.isHabit && has -> TextButton(onClick = { onHabit(g, false) }) {
+                                    Text("✓ 했어요", fontWeight = FontWeight.ExtraBold, color = c)
+                                }
+                                g.isHabit -> Button(onClick = { onHabit(g, true) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = c)) { Text("했어요") }
+                                has && l != null && GoalLogic.isLedger(g) -> {
+                                    val sum = l.items.sumOf { it.amount }
+                                    Text(GoalLogic.signed(sum, g.unit), fontWeight = FontWeight.ExtraBold, color = signColor(sum))
+                                }
+                                has && l != null -> Text(GoalLogic.amount(l.value ?: 0.0, g.unit), fontWeight = FontWeight.ExtraBold, color = colors.primary)
+                                else -> Button(onClick = { onRecord(DayRecord(g, day)) }) { Text("기록") }
                             }
-                            has && l != null -> Text(GoalLogic.amount(l.value ?: 0.0, g.unit), fontWeight = FontWeight.ExtraBold, color = colors.primary)
-                            else -> Button(onClick = { onRecord(DayRecord(g, day)) }) { Text("기록") }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** 진행 막대 옆 한 줄 요약: 🔥 연속 / 잔액 / 지금 값 */
+private fun rowSummary(g: Goal, p: GoalLogic.Progress): String {
+    val pct = "${(p.ratio * 100).toInt()}%"
+    return when {
+        g.isHabit -> {
+            val s = "🔥 ${p.streak}일 연속 · 총 ${p.current.toInt()}일"
+            if (g.target > 0) "$pct · $s" else s
+        }
+        GoalLogic.isLedger(g) -> "$pct · ${if (g.unit == "원") "잔액" else "합계"} ${GoalLogic.total(p.current, g.unit)}"
+        else -> "$pct · 지금 ${GoalLogic.amount(p.current, g.unit)}"
     }
 }
 

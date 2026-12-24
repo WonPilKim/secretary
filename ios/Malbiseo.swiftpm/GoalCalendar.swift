@@ -310,6 +310,8 @@ struct GoalDayPanel: View {
     let day: Date
     let onOpen: (Goal) -> Void
     let onRecord: (DayRecordRequest) -> Void
+    var onEdit: (Goal) -> Void = { _ in }
+    var onDelete: (Goal) -> Void = { _ in }
 
     var body: some View {
         let key: String = GoalLogic.key(day)
@@ -328,15 +330,18 @@ struct GoalDayPanel: View {
                     Button("상세 페이지 ›") { onOpen(f) }.font(.caption.weight(.bold))
                 }
             }
-            if future {
-                Text("앞으로 올 날이라 아직 기록할 수 없어요.").font(.subheadline).foregroundColor(.subText)
-            } else if let f = focus, GoalLogic.isLedger(f) {
-                ledgerDay(f, key)
+            if let f = focus, GoalLogic.isLedger(f) {
+                if future {
+                    Text("앞으로 올 날이라 아직 기록할 수 없어요.").font(.subheadline).foregroundColor(.subText)
+                } else {
+                    ledgerDay(f, key)
+                }
             } else {
+                // 목표 목록과 고른 날의 기록을 한 목록으로
                 VStack(spacing: 0) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { i, g in
                         if i > 0 { Divider() }
-                        line(g, key)
+                        line(g, key, future: future)
                     }
                 }
                 .listBox()
@@ -369,18 +374,62 @@ struct GoalDayPanel: View {
         return l.note.isEmpty ? "기록했어요" : l.note
     }
 
-    /// 한 목표 한 줄: 아이콘 · 이름 · 메모 · 오른쪽에 값 또는 버튼
-    private func line(_ g: Goal, _ key: String) -> some View {
+    /// 진행 막대 옆 한 줄 요약: 🔥 연속 / 잔액 / 지금 값
+    private func summary(_ g: Goal, _ p: GoalLogic.Progress) -> String {
+        let pct: String = String(Int(p.ratio * 100)) + "%"
+        if g.isHabit {
+            let s: String = "🔥 " + String(p.streak) + "일 연속 · 총 " + String(Int(p.current)) + "일"
+            return g.target > 0 ? pct + " · " + s : s
+        }
+        if GoalLogic.isLedger(g) {
+            return pct + " · " + (g.unit == "원" ? "잔액 " : "합계 ") + GoalLogic.total(p.current, g.unit)
+        }
+        return pct + " · 지금 " + GoalLogic.amount(p.current, g.unit)
+    }
+
+    /// 한 목표 한 줄: 이름 · D-day · ⋯ / 진행 막대 + 요약 / 고른 날의 기록 + 버튼
+    private func line(_ g: Goal, _ key: String, future: Bool) -> some View {
         let l: GoalLog? = log(g, key)
         let has: Bool = l.map { GoalLogic.hasRecord(g, $0) } ?? false
-        return HStack(spacing: 10) {
-            icon(g)
-            VStack(alignment: .leading, spacing: 1) {
+        let p: GoalLogic.Progress = GoalLogic.progress(g, model.goalLogs)
+        let c: Color = GoalStyle.color(g, in: goals)
+        let ratio: Double = max(0.02, min(1, p.ratio))
+        let showBar: Bool = !g.isHabit || g.target > 0
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                icon(g)
                 Text(g.title).font(.subheadline.weight(.bold)).lineLimit(1)
-                Text(detail(g, l)).font(.caption).foregroundColor(.subText).lineLimit(1)
+                Spacer(minLength: 4)
+                if let d = GoalLogic.dDay(g) {
+                    Text(d).font(.caption2.weight(.heavy)).foregroundColor(.brand)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.brandContainer))
+                }
+                Menu {
+                    Button { onEdit(g) } label: { Label("수정", systemImage: "pencil") }
+                    Button(role: .destructive) { onDelete(g) } label: { Label("삭제", systemImage: "trash") }
+                } label: {
+                    Image(systemName: "ellipsis").foregroundColor(.subText).padding(.horizontal, 6).padding(.vertical, 8)
+                }
+                .accessibilityLabel(g.title + " 메뉴")
             }
-            Spacer()
-            trailing(g, l, has: has)
+            HStack(spacing: 8) {
+                if showBar {
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.cardBorder)
+                        Capsule().fill(c).frame(width: 90 * ratio)
+                    }
+                    .frame(width: 90, height: 5)
+                }
+                Text(summary(g, p)).font(.caption).foregroundColor(.subText).lineLimit(1)
+            }
+            .padding(.leading, 42)
+            HStack {
+                Text(future ? "앞으로 올 날이에요" : detail(g, l)).font(.caption).foregroundColor(.subText).lineLimit(1)
+                Spacer()
+                if !future { trailing(g, l, has: has) }
+            }
+            .padding(.leading, 42)
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .contentShape(Rectangle())
