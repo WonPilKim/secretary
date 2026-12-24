@@ -286,11 +286,12 @@ final class AppModel: ObservableObject {
 
     /// 숫자 기록: 쌓아가기(저축)는 오늘 값에 더하고, 현재 값(체중)은 오늘 값으로 바꾼다
     @discardableResult
-    func recordNumber(_ g: Goal, input: Double, note: String? = nil) async -> GoalLog? {
-        if g.cumulative { return await addEntry(g, date: GoalLogic.todayKey(), amount: input, note: note ?? "") }
-        let old = todayLog(g)
+    func recordNumber(_ g: Goal, input: Double, note: String? = nil, date: String? = nil) async -> GoalLog? {
+        let k = date ?? GoalLogic.todayKey()
+        if g.cumulative { return await addEntry(g, date: k, amount: input, note: note ?? "") }
+        let old = goalLogs.first { $0.goalId == g.id && $0.date == k }
         let v = input
-        let log = GoalLog(goalId: g.id, date: GoalLogic.todayKey(), value: v, done: true, note: note ?? old?.note ?? "")
+        let log = GoalLog(goalId: g.id, date: k, value: v, done: true, note: note ?? old?.note ?? "")
         return await storeLog(log) ? log : nil
     }
 
@@ -349,9 +350,10 @@ final class AppModel: ObservableObject {
 
     /// 매일 체크: 오늘 했어요 / 취소
     @discardableResult
-    func setHabit(_ g: Goal, done: Bool, note: String? = nil) async -> Bool {
-        let n = note ?? todayLog(g)?.note ?? ""
-        let log = GoalLog(goalId: g.id, date: GoalLogic.todayKey(), value: nil, done: done, note: n)
+    func setHabit(_ g: Goal, done: Bool, note: String? = nil, date: String? = nil) async -> Bool {
+        let k = date ?? GoalLogic.todayKey()
+        let n = note ?? goalLogs.first(where: { $0.goalId == g.id && $0.date == k })?.note ?? ""
+        let log = GoalLog(goalId: g.id, date: k, value: nil, done: done, note: n)
         if !done && n.trimmingCharacters(in: .whitespaces).isEmpty {
             await deleteGoalLog(log)
             return true

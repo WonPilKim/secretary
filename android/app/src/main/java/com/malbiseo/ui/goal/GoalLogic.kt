@@ -389,12 +389,13 @@ object GoalRecorder {
     /** 숫자 기록: 쌓아가기(저축)는 오늘 값에 더하고, 현재 값(체중)은 오늘 값으로 바꾼다 */
     fun recordNumber(
         context: Context, repo: GoalRepository, goal: Goal, existing: GoalLog?, input: Double, note: String? = null,
+        date: String = GoalLogic.today(),
     ): GoalLog {
-        if (goal.cumulative) return addEntry(context, repo, goal, existing, GoalLogic.today(), input, note.orEmpty())
+        if (goal.cumulative) return addEntry(context, repo, goal, existing, date, input, note.orEmpty())
         val v = input
-        val log = GoalLog(goal.id, GoalLogic.today(), v, done = true, note = note ?: existing?.note.orEmpty())
+        val log = GoalLog(goal.id, date, v, done = true, note = note ?: existing?.note.orEmpty())
         repo.setLog(log)
-        GoalReminder.schedule(context, goal, loggedToday = true)
+        if (date == GoalLogic.today()) GoalReminder.schedule(context, goal, loggedToday = true)
         return log
     }
 
@@ -437,11 +438,14 @@ object GoalRecorder {
     }
 
     /** 매일 체크: 오늘 했어요 / 취소 */
-    fun setHabit(context: Context, repo: GoalRepository, goal: Goal, existing: GoalLog?, done: Boolean, note: String? = null) {
+    fun setHabit(
+        context: Context, repo: GoalRepository, goal: Goal, existing: GoalLog?, done: Boolean, note: String? = null,
+        date: String = GoalLogic.today(),
+    ) {
         val n = note ?: existing?.note.orEmpty()
-        val log = GoalLog(goal.id, GoalLogic.today(), null, done = done, note = n)
+        val log = GoalLog(goal.id, date, null, done = done, note = n)
         if (!done && n.isBlank()) repo.deleteLog(log) else repo.setLog(log)
-        GoalReminder.schedule(context, goal, loggedToday = done)
+        if (date == GoalLogic.today()) GoalReminder.schedule(context, goal, loggedToday = done)
     }
 
     fun delete(context: Context, repo: GoalRepository, goal: Goal, log: GoalLog) {

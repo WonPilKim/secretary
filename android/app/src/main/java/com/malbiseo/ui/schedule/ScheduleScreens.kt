@@ -95,9 +95,7 @@ import com.malbiseo.reminder.ReminderScheduler
 import com.malbiseo.speech.rememberSpeechController
 import com.malbiseo.speech.rememberWithMicPermission
 import com.malbiseo.ui.common.AppCard
-import com.malbiseo.ui.goal.GoalDayRow
 import com.malbiseo.ui.goal.GoalLogic
-import com.malbiseo.ui.goal.GoalMonthSummary
 import com.malbiseo.ui.common.ConfirmDialog
 import com.malbiseo.ui.common.EmptyState
 import com.malbiseo.ui.common.ScreenHeader
@@ -129,11 +127,7 @@ private fun monthOf(key: Int): YearMonth = YearMonth.of(key / 12, key % 12 + 1)
 fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit, onOpenGoal: (Long) -> Unit = {}) {
     val context = LocalContext.current
     val dao = LocalUserData.current.schedules
-    val goalRepo = LocalUserData.current.goals
-    val goals by remember { goalRepo.all() }.collectAsState(initial = emptyList())
-    val goalLogs by remember { goalRepo.allLogs() }.collectAsState(initial = emptyList())
-    // 달력 위 [일정 | 목표] 보기
-    var goalView by rememberSaveable { mutableStateOf(false) }
+    // 목표 기록은 목표 탭의 목표 달력에서 본다. 여기는 일정만
     val scope = rememberCoroutineScope()
     val today = LocalDate.now()
 
@@ -147,14 +141,6 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit, onOpenGoal: (Long
     }.collectAsState(initial = emptyList())
     val itemsByDay = remember(monthItems) { monthItems.sortedBy { it.startAt }.groupBy { it.startAt.toLocalDate() } }
     val dayItems = remember(monthItems, selectedDay) { monthItems.filter { it.startAt.toLocalDate() == selected } }
-    val goalById = remember(goals) { goals.associateBy { it.id } }
-    // 날짜별 목표 기록 (지운 목표의 기록, 빈 기록은 빼고)
-    val goalDays = remember(goals, goalLogs) {
-        goalLogs.filter { l -> goalById[l.goalId]?.let { GoalLogic.hasRecord(it, l) } == true }
-            .groupBy { LocalDate.parse(it.date) }
-    }
-    val dayGoals = goalDays[selected].orEmpty().sortedBy { l -> goals.indexOfFirst { it.id == l.goalId } }
-    val goalStart = remember(goals) { goals.minOfOrNull { GoalLogic.startDay(it) } }
 
     fun moveMonth(delta: Int) {
         monthKey += delta
@@ -174,16 +160,10 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit, onOpenGoal: (Long
                 }
             }
 
-            if (goals.isNotEmpty()) {
-                Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !goalView, onClick = { goalView = false }, label = { Text("일정") })
-                    FilterChip(selected = goalView, onClick = { goalView = true }, label = { Text("목표") })
-                }
-            }
             AppCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
                 MonthCalendar(
-                    goalView = goalView,
-                    goalCell = { date -> goalCell(date, goalDays[date].orEmpty(), goalById, today, goalStart) },
+                    goalView = false,
+                    goalCell = { null },
                     month = month,
                     selected = selected,
                     today = today,
@@ -210,7 +190,7 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit, onOpenGoal: (Long
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                if (!goalView && dayItems.isNotEmpty()) {
+                if (dayItems.isNotEmpty()) {
                     Text(
                         "${dayItems.count { it.done }}/${dayItems.size} 완료",
                         style = MaterialTheme.typography.labelMedium,
@@ -225,28 +205,7 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit, onOpenGoal: (Long
                 }
             }
 
-            if (goalView) {
-                val ledgerGoals = goals.filter { GoalLogic.isLedger(it) && it.unit == "원" }
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    item {
-                        Text("+ 입금 · − 출금 · ✓ 매일 체크 · · 기록 없음", style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (dayGoals.isEmpty()) {
-                        item { Text("이 날은 목표 기록이 없어요.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
-                    items(dayGoals, key = { "g" + it.docId }) { l ->
-                        goalById[l.goalId]?.let { g -> GoalDayRow(g, l, onClick = { onOpenGoal(g.id) }) }
-                    }
-                    items(ledgerGoals, key = { "m" + it.id }) { g ->
-                        GoalMonthSummary(g, goalLogs, month, onClick = { onOpenGoal(g.id) })
-                    }
-                }
-            } else if (dayItems.isEmpty() && dayGoals.isEmpty()) {
+            if (dayItems.isEmpty()) {
                 EmptyState(
                     icon = Icons.Filled.EventAvailable,
                     title = "일정이 없어요",
@@ -259,9 +218,6 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit, onOpenGoal: (Long
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (dayItems.isEmpty()) {
-                        item { Text("일정이 없어요.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
                     items(dayItems, key = { it.id }) { s ->
                         ScheduleRow(
                             s,
@@ -276,12 +232,6 @@ fun ScheduleScreen(onOpen: (id: Long, epochDay: Long) -> Unit, onOpenGoal: (Long
                                 }
                             },
                         )
-                    }
-                    if (dayGoals.isNotEmpty()) {
-                        item { Text("🚩 목표 기록", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp)) }
-                        items(dayGoals, key = { "g" + it.docId }) { l ->
-                            goalById[l.goalId]?.let { g -> GoalDayRow(g, l, onClick = { onOpenGoal(g.id) }) }
-                        }
                     }
                 }
             }

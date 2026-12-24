@@ -105,6 +105,13 @@ fun GoalListScreen(onOpen: (Long) -> Unit, onAdd: () -> Unit, onEdit: (Long) -> 
     val goals by remember { repo.all() }.collectAsState(initial = null)
     val logs by remember { repo.allLogs() }.collectAsState(initial = emptyList())
     var recordFor by remember { mutableStateOf<Goal?>(null) }
+    // 목표 달력: 고른 목표(null 이면 전체) · 고른 날 · 보는 달
+    var focusId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var dayEpoch by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
+    var monthKey by rememberSaveable { mutableIntStateOf(java.time.YearMonth.now().let { it.year * 12 + it.monthValue - 1 }) }
+    var dayRecord by remember { mutableStateOf<DayRecord?>(null) }
+    val day = LocalDate.ofEpochDay(dayEpoch)
+    val month = java.time.YearMonth.of(monthKey / 12, monthKey % 12 + 1)
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -121,6 +128,34 @@ fun GoalListScreen(onOpen: (Long) -> Unit, onAdd: () -> Unit, onEdit: (Long) -> 
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    val focus = list.firstOrNull { it.id == focusId }
+                    item(key = "chips") { GoalChips(list, focusId, onSelect = { focusId = it }) }
+                    item(key = "cal") {
+                        AppCard(Modifier.fillMaxWidth()) {
+                            GoalMonthCalendar(
+                                goals = list, logs = logs, focus = focus, month = month, selected = day,
+                                onSelect = { dayEpoch = it.toEpochDay() },
+                                onMove = { d ->
+                                    monthKey += d
+                                    val m = java.time.YearMonth.of(monthKey / 12, monthKey % 12 + 1)
+                                    dayEpoch = (if (m == java.time.YearMonth.now()) LocalDate.now() else m.atDay(1)).toEpochDay()
+                                },
+                            )
+                        }
+                    }
+                    if (focus != null) item(key = "stats") { GoalFocusStats(focus, logs, month, goalColor(focus, list)) }
+                    item(key = "day") {
+                        GoalDayPanel(
+                            goals = list, logs = logs, focus = focus, day = day,
+                            onOpen = { onOpen(it.id) },
+                            onHabit = { g, done ->
+                                val key = day.toString()
+                                GoalRecorder.setHabit(context, repo, g, logs.firstOrNull { it.goalId == g.id && it.date == key }, done, date = key)
+                            },
+                            onRecord = { dayRecord = it },
+                        )
+                    }
+                    item(key = "mine") { Text("내 목표", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp)) }
                     items(list, key = { it.id }) { g ->
                         val p = GoalLogic.progress(g, logs)
                         val todayLog = logs.firstOrNull { it.goalId == g.id && it.date == GoalLogic.today() }
@@ -167,6 +202,42 @@ fun GoalListScreen(onOpen: (Long) -> Unit, onAdd: () -> Unit, onEdit: (Long) -> 
             },
             onDismiss = { goalToDelete = null },
         )
+    }
+
+    LaunchedEffect(goals) { if (focusId != null && goals?.none { it.id == focusId } == true) focusId = null }
+
+    dayRecord?.let { r ->
+        val g = r.goal
+        val key = r.date.toString()
+        if (GoalLogic.isLedger(g)) {
+            val edit = r.edit
+            EntryDialog(
+                goal = g,
+                outgoing = r.outgoing,
+                onDismiss = { dayRecord = null },
+                initial = edit?.let { it.first.items.getOrNull(it.second) },
+                initialDate = r.date,
+                onDelete = edit?.let { e -> { GoalRecorder.removeEntry(context, repo, g, e.first, e.second); dayRecord = null } },
+                onSave = { date, amount, note ->
+                    val target = logs.firstOrNull { it.goalId == g.id && it.date == date }
+                    if (edit != null) GoalRecorder.updateEntry(context, repo, g, edit.first, edit.second, target, date, amount, note)
+                    else GoalRecorder.addEntry(context, repo, g, target, date, amount, note)
+                    dayRecord = null
+                },
+            )
+        } else {
+            val log = logs.firstOrNull { it.goalId == g.id && it.date == key }
+            NumberRecordDialog(
+                goal = g,
+                todayLog = log,
+                onDismiss = { dayRecord = null },
+                dateLabel = if (r.date == LocalDate.now()) null else formatDate(r.date),
+                onSave = { v, note ->
+                    GoalRecorder.recordNumber(context, repo, g, log, v, note, date = key)
+                    dayRecord = null
+                },
+            )
+        }
     }
 
     recordFor?.takeIf { GoalLogic.isLedger(it) }?.let { g ->
@@ -301,14 +372,20 @@ private fun WeekDots(goal: Goal, logs: List<GoalLog>, days: Int = 7) {
 }
 
 @Composable
-private fun NumberRecordDialog(goal: Goal, todayLog: GoalLog?, onDismiss: () -> Unit, onSave: (Double, String) -> Unit) {
+private fun NumberRecordDialog(
+    goal: Goal,
+    todayLog: GoalLog?,
+    onDismiss: () -> Unit,
+    dateLabel: String? = null,
+    onSave: (Double, String) -> Unit,
+) {
     var text by remember { mutableStateOf("") }
     var note by remember { mutableStateOf(todayLog?.note.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
     val parsed = GoalLogic.parseNumber(text)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(goal.title) },
+        title = { Text(dateLabel?.let { "$it 기록" } ?: goal.title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 todayLog?.value?.let {
@@ -1448,4 +1525,279 @@ fun GoalMonthSummary(goal: Goal, logs: List<GoalLog>, month: java.time.YearMonth
             GoalLogic.monthBase(goal, month)?.let { KeyValue("이번 달 기준", GoalLogic.amount(it, goal.unit)) }
         }
     }
+}
+
+
+// ───────────────────────── 목표 탭 위쪽: 목표 칩 + 목표 달력 + 고른 날의 기록 ─────────────────────────
+
+/** 달력에서 고른 날로 기록하기 (지난 날도 된다) */
+private data class DayRecord(
+    val goal: Goal,
+    val date: LocalDate,
+    val outgoing: Boolean = false,
+    val edit: Pair<GoalLog, Int>? = null,
+)
+
+/** 목표마다 색 (만든 순서대로 8가지를 돌려 쓴다) */
+private val GOAL_PALETTE = listOf(
+    androidx.compose.ui.graphics.Color(0xFF60A5FA), androidx.compose.ui.graphics.Color(0xFF34D399),
+    androidx.compose.ui.graphics.Color(0xFFFB923C), androidx.compose.ui.graphics.Color(0xFFF472B6),
+    androidx.compose.ui.graphics.Color(0xFFA78BFA), androidx.compose.ui.graphics.Color(0xFFFACC15),
+    androidx.compose.ui.graphics.Color(0xFF22D3EE), androidx.compose.ui.graphics.Color(0xFFF87171),
+)
+
+private fun goalColor(g: Goal, goals: List<Goal>): androidx.compose.ui.graphics.Color =
+    GOAL_PALETTE[goals.indexOfFirst { it.id == g.id }.coerceAtLeast(0) % GOAL_PALETTE.size]
+
+/** 위쪽 칩: [전체] + 목표별 (색 점 + 아이콘 + 이름). 범례이자 걸러 보기 */
+@Composable
+private fun GoalChips(goals: List<Goal>, selected: Long?, onSelect: (Long?) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(selected = selected == null, onClick = { onSelect(null) }, label = { Text("전체") })
+        goals.forEach { g ->
+            val c = goalColor(g, goals)
+            val on = selected == g.id
+            FilterChip(
+                selected = on,
+                onClick = { onSelect(if (on) null else g.id) },
+                label = { Text("${goalEmoji(g)} ${g.title}", maxLines = 1) },
+                leadingIcon = { Box(Modifier.size(9.dp).clip(CircleShape).background(c)) },
+                colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = c.copy(alpha = 0.25f)),
+            )
+        }
+    }
+}
+
+/** 목표 달력. 전체면 날짜마다 목표 색 점, 목표 하나면 그 목표 기록(+15만 / ✓ / 72kg) */
+@Composable
+private fun GoalMonthCalendar(
+    goals: List<Goal>,
+    logs: List<GoalLog>,
+    focus: Goal?,
+    month: java.time.YearMonth,
+    selected: LocalDate,
+    onSelect: (LocalDate) -> Unit,
+    onMove: (Int) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val today = LocalDate.now()
+    val index = goals.withIndex().associate { it.value.id to it.index }
+    val byId = goals.associateBy { it.id }
+    // 날짜 → 그날 기록한 목표 순번들 (전체) / 그 목표의 그날 기록 (하나)
+    val dots = logs.filter { l -> byId[l.goalId]?.let { GoalLogic.hasRecord(it, l) } == true }
+        .groupBy({ it.date }, { index[it.goalId] ?: 0 }).mapValues { it.value.sorted() }
+    val one = if (focus == null) emptyMap() else logs.filter { it.goalId == focus.id && GoalLogic.hasRecord(focus, it) }.associateBy { it.date }
+    val offset = month.atDay(1).dayOfWeek.value % 7
+    val days = month.lengthOfMonth()
+    val weeks = (offset + days + 6) / 7
+
+    Column(Modifier.padding(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onMove(-1) }) { Text("‹", fontSize = 22.sp, color = colors.primary) }
+            Text("${month.year}년 ${month.monthValue}월", style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            IconButton(onClick = { onMove(1) }) { Text("›", fontSize = 22.sp, color = colors.primary) }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            listOf("일", "월", "화", "수", "목", "금", "토").forEachIndexed { i, w ->
+                Text(w, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = when (i) { 0 -> MINUS; 6 -> PLUS; else -> colors.onSurfaceVariant })
+            }
+        }
+        for (w in 0 until weeks) {
+            Row(Modifier.fillMaxWidth()) {
+                for (c in 0 until 7) {
+                    val n = w * 7 + c - offset + 1
+                    if (n < 1 || n > days) {
+                        Spacer(Modifier.weight(1f).height(54.dp))
+                    } else {
+                        val d = month.atDay(n)
+                        val key = d.toString()
+                        val sel = d == selected
+                        Column(
+                            Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(8.dp))
+                                .background(if (sel) colors.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                                .clickable { onSelect(d) }.padding(top = 3.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            val numColor = when {
+                                sel -> colors.onPrimary
+                                c == 0 || com.malbiseo.ui.schedule.Holidays.of(d) != null -> MINUS
+                                c == 6 -> PLUS
+                                else -> colors.onSurface
+                            }
+                            Box(
+                                Modifier.size(24.dp).clip(CircleShape)
+                                    .background(if (sel) colors.primary else androidx.compose.ui.graphics.Color.Transparent),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("$n", fontSize = 12.sp, color = numColor,
+                                    fontWeight = if (sel || d == today) FontWeight.Bold else FontWeight.Normal)
+                            }
+                            if (focus != null) {
+                                one[key]?.let { l ->
+                                    when {
+                                        focus.isHabit -> Text("✓", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = goalColor(focus, goals))
+                                        GoalLogic.isLedger(focus) -> {
+                                            val sum = l.items.sumOf { it.amount }
+                                            Text(GoalLogic.compact(sum), fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1, color = signColor(sum))
+                                        }
+                                        else -> Text(GoalLogic.plainAmount(l.value ?: 0.0) + focus.unit, fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold, maxLines = 1, color = goalColor(focus, goals))
+                                    }
+                                }
+                            } else {
+                                val ds = dots[key].orEmpty()
+                                if (ds.isNotEmpty()) Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    ds.take(4).forEach { i -> Box(Modifier.size(6.dp).clip(CircleShape).background(GOAL_PALETTE[i % GOAL_PALETTE.size])) }
+                                    if (ds.size > 4) Text("+${ds.size - 4}", fontSize = 8.sp, color = colors.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 목표 하나를 골랐을 때 달력 아래 3칸 (이번 달 요약) */
+@Composable
+private fun GoalFocusStats(goal: Goal, logs: List<GoalLog>, month: java.time.YearMonth, color: androidx.compose.ui.graphics.Color) {
+    val prefix = month.toString()
+    val mine = logs.filter { it.goalId == goal.id }
+    val inMonth = mine.filter { it.date.startsWith(prefix) && GoalLogic.hasRecord(goal, it) }
+    val p = GoalLogic.progress(goal, logs)
+    val m = "${month.monthValue}월"
+    val on = MaterialTheme.colorScheme.onSurface
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        when {
+            goal.isHabit -> {
+                val weekStart = LocalDate.now().minusDays((LocalDate.now().dayOfWeek.value % 7).toLong())
+                val week = mine.count { it.done && !LocalDate.parse(it.date).isBefore(weekStart) && !LocalDate.parse(it.date).isAfter(LocalDate.now()) }
+                HeroStat(m, "${inMonth.size}번", color, Modifier.weight(1f))
+                HeroStat("연속", "🔥 ${p.streak}일", on, Modifier.weight(1f))
+                HeroStat("이번 주", "${week}번", on, Modifier.weight(1f))
+            }
+            GoalLogic.isLedger(goal) -> {
+                val items = inMonth.flatMap { it.items }
+                HeroStat("$m ${GoalLogic.inLabel(goal.unit)}", GoalLogic.compact(items.filter { it.amount > 0 }.sumOf { it.amount }), PLUS, Modifier.weight(1f))
+                HeroStat("$m ${GoalLogic.outLabel(goal.unit)}", GoalLogic.compact(items.filter { it.amount < 0 }.sumOf { it.amount }), MINUS, Modifier.weight(1f))
+                HeroStat(if (goal.unit == "원") "잔액" else "합계", GoalLogic.plainAmount(p.current), on, Modifier.weight(1f))
+            }
+            else -> {
+                HeroStat("최근 값", GoalLogic.amount(p.current, goal.unit), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                HeroStat("$m 기록", "${inMonth.size}번", on, Modifier.weight(1f))
+                HeroStat("목표", GoalLogic.amount(goal.target, goal.unit), on, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** 고른 날짜의 목표별 기록. 기록이 없으면 그 자리에서 [했어요] / [기록] */
+@Composable
+private fun GoalDayPanel(
+    goals: List<Goal>,
+    logs: List<GoalLog>,
+    focus: Goal?,
+    day: LocalDate,
+    onOpen: (Goal) -> Unit,
+    onHabit: (Goal, Boolean) -> Unit,
+    onRecord: (DayRecord) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val key = day.toString()
+    val future = day.isAfter(LocalDate.now())
+    val shown = focus?.let { listOf(it) } ?: goals
+    fun logOf(g: Goal) = logs.firstOrNull { it.goalId == g.id && it.date == key }
+    val count = shown.count { g -> logOf(g)?.let { GoalLogic.hasRecord(g, it) } == true }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text((if (day == LocalDate.now()) "오늘 · " else "") + formatDate(day), style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f))
+            if (focus == null && count > 0) Text("목표 ${count}개 기록", style = MaterialTheme.typography.labelMedium, color = colors.primary)
+            if (focus != null) TextButton(onClick = { onOpen(focus) }) { Text("상세 페이지 ›") }
+        }
+        if (future) {
+            Text("앞으로 올 날이라 아직 기록할 수 없어요.", color = colors.onSurfaceVariant)
+            return@Column
+        }
+        AppCard(Modifier.fillMaxWidth()) {
+            if (focus != null && GoalLogic.isLedger(focus)) {
+                val l = logOf(focus)
+                val items = l?.items.orEmpty()
+                if (items.isEmpty()) Text("이 날은 내역이 없어요.", color = colors.onSurfaceVariant, modifier = Modifier.padding(12.dp))
+                items.forEachIndexed { i, e ->
+                    val kind = if (e.amount >= 0) GoalLogic.inLabel(focus.unit) else GoalLogic.outLabel(focus.unit)
+                    Row(
+                        Modifier.fillMaxWidth().clickable { if (l != null) onRecord(DayRecord(focus, day, e.amount < 0, l to i)) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        GoalIcon(focus, goals)
+                        Text(if (e.note.isBlank()) kind else "$kind · ${e.note}", fontWeight = FontWeight.Bold, maxLines = 1,
+                            modifier = Modifier.weight(1f))
+                        Text(GoalLogic.signed(e.amount, focus.unit), fontWeight = FontWeight.ExtraBold, color = signColor(e.amount))
+                    }
+                    HorizontalDivider()
+                }
+                Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onRecord(DayRecord(focus, day)) }, modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = PLUS)) { Text("+ 이 날 ${GoalLogic.inLabel(focus.unit)}") }
+                    OutlinedButton(onClick = { onRecord(DayRecord(focus, day, outgoing = true)) }, modifier = Modifier.weight(1f)) {
+                        Text("− 이 날 ${GoalLogic.outLabel(focus.unit)}", color = MINUS)
+                    }
+                }
+            } else {
+                shown.forEachIndexed { i, g ->
+                    if (i > 0) HorizontalDivider()
+                    val l = logOf(g)
+                    val has = l?.let { GoalLogic.hasRecord(g, it) } == true
+                    val detail = if (!has || l == null) "기록 없음" else when {
+                        GoalLogic.isLedger(g) -> l.items.take(3).joinToString(" · ") { e ->
+                            e.note.ifBlank { if (e.amount >= 0) GoalLogic.inLabel(g.unit) else GoalLogic.outLabel(g.unit) }
+                        } + if (l.items.size > 3) " 외 ${l.items.size - 3}건" else ""
+                        g.isHabit -> l.note.ifBlank { "했어요" }
+                        else -> l.note.ifBlank { "기록했어요" }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onOpen(g) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        GoalIcon(g, goals)
+                        Column(Modifier.weight(1f)) {
+                            Text(g.title, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1)
+                        }
+                        when {
+                            g.isHabit && has -> TextButton(onClick = { onHabit(g, false) }) {
+                                Text("✓ 했어요", fontWeight = FontWeight.ExtraBold, color = goalColor(g, goals))
+                            }
+                            g.isHabit -> Button(onClick = { onHabit(g, true) },
+                                colors = ButtonDefaults.buttonColors(containerColor = goalColor(g, goals))) { Text("했어요") }
+                            has && l != null && GoalLogic.isLedger(g) -> {
+                                val sum = l.items.sumOf { it.amount }
+                                Text(GoalLogic.signed(sum, g.unit), fontWeight = FontWeight.ExtraBold, color = signColor(sum))
+                            }
+                            has && l != null -> Text(GoalLogic.amount(l.value ?: 0.0, g.unit), fontWeight = FontWeight.ExtraBold, color = colors.primary)
+                            else -> Button(onClick = { onRecord(DayRecord(g, day)) }) { Text("기록") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoalIcon(g: Goal, goals: List<Goal>) {
+    Box(
+        Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(goalColor(g, goals).copy(alpha = 0.22f)),
+        contentAlignment = Alignment.Center,
+    ) { Text(goalEmoji(g), fontSize = 15.sp) }
 }

@@ -6,39 +6,16 @@ struct ScheduleTabView: View {
     @State private var day = Date()
     @State private var editing: Schedule?
     @State private var month = Date()
-    /// 달력 위 [일정 | 목표] 보기
-    @State private var goalView = false
-    /// 목표 기록을 누르면 목표 상세 페이지로 넘어간다
-    @State private var path: [String] = []
 
     private var items: [Schedule] { model.items(on: day) }
 
-    /// 이 날의 목표 기록 (빈 기록, 지운 목표의 기록은 빼고)
-    private var dayGoals: [DayGoal] {
-        let k = GoalLogic.key(day)
-        return model.goals.compactMap { g in
-            guard let l = model.goalLogs.first(where: { $0.goalId == g.id && $0.date == k }), GoalLogic.hasRecord(g, l) else { return nil }
-            return DayGoal(goal: g, log: l)
-        }
-    }
-
     var body: some View {
-        NavigationStack(path: $path) {
         ZStack(alignment: .bottomTrailing) {
             TabScreen {
                 ScreenHeader(title: "일정", subtitle: Fmt.year.string(from: day))
 
-                if !model.goals.isEmpty {
-                    Picker("보기", selection: $goalView) {
-                        Text("일정").tag(false)
-                        Text("목표").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal, 16)
-                }
-
-                MonthCalendarView(day: $day, month: $month, schedules: model.schedules,
-                                  goals: model.goals, goalLogs: model.goalLogs, goalView: goalView)
+                // 목표 기록은 목표 탭의 목표 달력에서 본다. 여기는 일정만
+                MonthCalendarView(day: $day, month: $month, schedules: model.schedules)
                     .card()
                     .padding(.horizontal, 16)
 
@@ -47,7 +24,7 @@ struct ScheduleTabView: View {
                          + (Holidays.of(day).map { " · \($0.full)" } ?? ""))
                         .font(.headline)
                     Spacer()
-                    if !goalView && !items.isEmpty {
+                    if !items.isEmpty {
                         Text("\(items.filter { $0.done }.count)/\(items.count) 완료").font(.caption).foregroundColor(.subText)
                         Menu {
                             ShareLink(item: ShareText.day(day, items)) {
@@ -68,37 +45,13 @@ struct ScheduleTabView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 6)
 
-                if goalView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        Text("+ 입금 · − 출금 · ✓ 매일 체크 · · 기록 없음").font(.caption2).foregroundColor(.subText)
-                        if dayGoals.isEmpty {
-                            Text("이 날은 목표 기록이 없어요.").font(.subheadline).foregroundColor(.subText)
-                        }
-                        ForEach(dayGoals) { x in
-                            GoalDayRow(goal: x.goal, log: x.log).onTapGesture { path.append(x.goal.id) }
-                        }
-                        ForEach(model.goals.filter { GoalLogic.isLedger($0) && $0.unit == "원" }) { g in
-                            GoalMonthSummary(goal: g, logs: model.goalLogs, month: month).onTapGesture { path.append(g.id) }
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 72)
-                } else if items.isEmpty && dayGoals.isEmpty {
+                if items.isEmpty {
                     EmptyStateView(systemName: "calendar.badge.plus", title: "일정이 없어요",
                                    message: "오른쪽 아래 ＋ 버튼을 눌러 이 날의 일정을 추가하세요")
                 } else {
                     LazyVStack(alignment: .leading, spacing: 10) {
-                        if items.isEmpty {
-                            Text("일정이 없어요.").font(.subheadline).foregroundColor(.subText)
-                        }
                         ForEach(items) { s in
                             ScheduleRow(item: s).onTapGesture { editing = s }
-                        }
-                        if !dayGoals.isEmpty {
-                            Text("🚩 목표 기록").font(.subheadline.weight(.bold)).padding(.top, 6)
-                            ForEach(dayGoals) { x in
-                                GoalDayRow(goal: x.goal, log: x.log).onTapGesture { path.append(x.goal.id) }
-                            }
                         }
                     }
                     .padding(.horizontal, 16)
@@ -116,8 +69,6 @@ struct ScheduleTabView: View {
                     .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
             }
             .padding(20)
-        }
-        .navigationDestination(for: String.self) { id in GoalDetailView(goalId: id) }
         }
         .sheet(item: $editing) { s in ScheduleEditView(existing: s, day: s.startAt) }
         .sheet(isPresented: $model.openNewSchedule) { ScheduleEditView(existing: nil, day: day) }

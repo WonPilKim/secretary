@@ -9,6 +9,11 @@ struct GoalTabView: View {
     @State private var recordText = ""
     @State private var editing: Goal?
     @State private var goalToDelete: Goal?
+    /// 목표 달력: 고른 목표(nil 이면 전체) · 고른 날 · 보는 달
+    @State private var focusId: String?
+    @State private var day = Date()
+    @State private var month = Date()
+    @State private var dayRecord: DayRecordRequest?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -23,6 +28,20 @@ struct GoalTabView: View {
                                    title: "아직 목표가 없어요",
                                    message: "오른쪽 아래 버튼으로 목표를 만들어 보세요.\n예: 2년 안에 1억 모으기, 체중 65kg, 매일 운동하기")
                 } else {
+                    let focus: Goal? = model.goals.first { $0.id == focusId }
+                    GoalChips(goals: model.goals, selected: $focusId)
+                    GoalMonthCalendar(goals: model.goals, logs: model.goalLogs, focus: focus, day: $day, month: $month)
+                        .card()
+                        .padding(.horizontal, 16)
+                    if let f = focus {
+                        GoalFocusStats(goal: f, logs: model.goalLogs, month: month, color: GoalStyle.color(f, in: model.goals))
+                            .padding(.horizontal, 16)
+                    }
+                    GoalDayPanel(goals: model.goals, focus: focus, day: day,
+                                 onOpen: { g in path.append(g.id) },
+                                 onRecord: { r in dayRecord = r })
+                        .padding(.horizontal, 16)
+                    Text("내 목표").font(.headline).padding(.horizontal, 20).padding(.top, 6)
                     LazyVStack(spacing: 10) {
                         ForEach(model.goals) { g in
                             GoalCard(goal: g, logs: model.goalLogs,
@@ -74,6 +93,13 @@ struct GoalTabView: View {
         } message: {
             if let g = goalToDelete { Text("\"\(g.title)\" 목표와 지금까지의 기록을 모두 지울까요?") }
         }
+        .sheet(item: $dayRecord) { r in
+            if GoalLogic.isLedger(r.goal) { EntrySheet(goal: r.goal, outgoing: r.outgoing, edit: r.edit, day: r.day) }
+            else { QuickRecordSheet(goal: r.goal, date: r.day) }
+        }
+        .onChange(of: model.goals.map { $0.id }) { ids in
+            if let f = focusId, !ids.contains(f) { focusId = nil }
+        }
         .sheet(item: $recordFor) { g in
             if GoalLogic.isLedger(g) { EntrySheet(goal: g, outgoing: false) } else { QuickRecordSheet(goal: g) }
         }
@@ -85,6 +111,8 @@ struct QuickRecordSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let goal: Goal
+    /// 기록할 날 (달력에서 지난 날을 고르면 그 날)
+    var date = Date()
     @State private var text = ""
     @FocusState private var focused: Bool
 
@@ -109,7 +137,7 @@ struct QuickRecordSheet: View {
                 Button {
                     guard let v else { return }
                     Task {
-                        await model.recordNumber(goal, input: v)
+                        await model.recordNumber(goal, input: v, date: GoalLogic.key(date))
                         dismiss()
                     }
                 } label: {
@@ -121,7 +149,7 @@ struct QuickRecordSheet: View {
                 Spacer(minLength: 0)
             }
             .padding(20)
-            .navigationTitle(goal.title)
+            .navigationTitle(Calendar.current.isDateInToday(date) ? goal.title : Fmt.date.string(from: date) + " 기록")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } } }
         }
@@ -973,10 +1001,11 @@ struct EntrySheet: View {
     @State private var askDelete = false
     let edit: EntryRef?
 
-    init(goal: Goal, outgoing: Bool, edit: EntryRef? = nil) {
+    init(goal: Goal, outgoing: Bool, edit: EntryRef? = nil, day: Date? = nil) {
         self.goal = goal
         self.edit = edit
         _out = State(initialValue: outgoing)
+        if let day { _day = State(initialValue: min(day, Date())) }
         if let edit, let e = edit.log.items[safe: edit.index] {
             let a = abs(e.amount)
             let raw = a == a.rounded() ? String(Int64(a)) : String(a)
