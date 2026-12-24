@@ -296,9 +296,10 @@ final class AppModel: ObservableObject {
 
     /// 가계부에 한 줄 더하기 (amount: + 입금, − 출금). date 는 yyyy-MM-dd, 지난 날짜도 된다
     @discardableResult
-    func addEntry(_ g: Goal, date: String, amount: Double, note: String) async -> GoalLog? {
+    func addEntry(_ g: Goal, date: String, amount: Double, note: String, at: Date? = nil) async -> GoalLog? {
         let old = goalLogs.first { $0.goalId == g.id && $0.date == date }
-        let entries = (old?.items ?? []) + [GoalEntry(amount: amount, note: note.trimmingCharacters(in: .whitespaces))]
+        let entry = GoalEntry(amount: amount, note: note.trimmingCharacters(in: .whitespaces), at: at ?? GoalLogic.entryTime(date))
+        let entries = (old?.items ?? []) + [entry]
         let log = GoalLog(goalId: g.id, date: date, value: entries.reduce(0) { $0 + $1.amount }, done: true, note: "",
                           entries: entries)
         return await storeLog(log) ? log : nil
@@ -306,7 +307,8 @@ final class AppModel: ObservableObject {
 
     /// 가계부 한 줄 고치기: 입금↔출금, 금액, 메모, 날짜. 날짜가 바뀌면 그날로 옮긴다
     @discardableResult
-    func updateEntry(_ g: Goal, log: GoalLog, at index: Int, date: String, amount: Double, note: String) async -> Bool {
+    func updateEntry(_ g: Goal, log snap: GoalLog, at index: Int, date: String, amount: Double, note: String) async -> Bool {
+        let log = goalLogs.first { $0.id == snap.id } ?? snap
         var entries = log.items
         guard entries.indices.contains(index) else { return false }
         let n = note.trimmingCharacters(in: .whitespaces)
@@ -319,8 +321,9 @@ final class AppModel: ObservableObject {
             l.updatedAt = Date()
             return await storeLog(l)
         }
-        // 다른 날로 옮기기: 새 날짜에 먼저 넣고, 성공하면 원래 날에서 뺀다
-        guard await addEntry(g, date: date, amount: amount, note: n) != nil else { return false }
+        // 다른 날로 옮기기: 시각은 그대로 두고 날짜만 바꿔 새 날에 먼저 넣고, 성공하면 원래 날에서 뺀다
+        let at = GoalLogic.moveTime(entries[index].at, to: date)
+        guard await addEntry(g, date: date, amount: amount, note: n, at: at) != nil else { return false }
         if let cur = goalLogs.first(where: { $0.id == log.id }) {
             await removeEntry(cur, at: index)
         }

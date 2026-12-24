@@ -300,6 +300,54 @@ enum GoalLogic {
     static func needsDeadline(_ g: Goal) -> Bool { !g.isHabit && g.cumulative && g.endEpochDay < 0 && g.target > 0 }
 
     /// 입력칸 숫자에 천 단위 쉼표 ("32500000" → "32,500,000"). 숫자만 있을 때만 바꾼다
+    // MARK: 은행 내역식 가계부
+
+    /// 새 내역 시각: 오늘이면 지금, 지난 날짜면 그날 지금 시각 (날짜별 정렬이 맞도록)
+    static func entryTime(_ dateKey: String) -> Date {
+        dateKey == todayKey() ? Date() : moveTime(Date(), to: dateKey)
+    }
+
+    /// 시각(시:분:초)은 그대로 두고 날짜만 바꾼다
+    static func moveTime(_ t: Date, to dateKey: String) -> Date {
+        guard let day = date(fromKey: dateKey) else { return t }
+        let cal = Calendar.current
+        let c = cal.dateComponents([.hour, .minute, .second], from: t)
+        return cal.date(bySettingHour: c.hour ?? 0, minute: c.minute ?? 0, second: c.second ?? 0, of: day) ?? day
+    }
+
+    struct LedgerRow: Identifiable {
+        let log: GoalLog
+        let index: Int
+        let entry: GoalEntry
+        /// 이 내역까지 반영한 잔액 (지금까지 모은 돈)
+        let balance: Double
+        var id: String { "\(log.id)#\(index)" }
+        /// 그날 적은 내역이면 시각을 보여 준다 (지난 날짜를 나중에 적었으면 숨김)
+        var timeText: String? {
+            key(entry.at) == log.date ? Self.time.string(from: entry.at) : nil
+        }
+        private static let time: DateFormatter = {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "ko_KR")
+            f.dateFormat = "HH:mm"
+            return f
+        }()
+    }
+
+    /// 은행 입출금 내역처럼: 오래된 것부터 잔액을 쌓고, 최신이 위로 오게 돌려준다
+    static func statement(_ g: Goal, _ logs: [GoalLog]) -> [LedgerRow] {
+        let flat = logs.filter { $0.goalId == g.id }
+            .flatMap { log in log.items.enumerated().map { (log, $0.offset, $0.element) } }
+            .sorted { a, b in a.0.date != b.0.date ? a.0.date < b.0.date : a.2.at < b.2.at }
+        var bal = 0.0
+        var out: [LedgerRow] = []
+        for (log, i, e) in flat {
+            bal += e.amount
+            out.append(LedgerRow(log: log, index: i, entry: e, balance: bal))
+        }
+        return out.reversed()
+    }
+
     static func formatInput(_ raw: String) -> String {
         let digits = raw.replacingOccurrences(of: ",", with: "")
         guard !digits.isEmpty, digits.count <= 15, digits.allSatisfy({ $0.isASCII && $0.isNumber }),

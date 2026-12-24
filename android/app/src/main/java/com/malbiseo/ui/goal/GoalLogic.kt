@@ -25,6 +25,39 @@ object GoalLogic {
         val loggedToday: Boolean,
     )
 
+    // ── 은행 내역식 가계부 ──
+
+    /** 새 내역 시각: 오늘이면 지금, 지난 날짜면 그날 지금 시각 (날짜별 정렬이 맞도록) */
+    fun entryTime(date: String): Long =
+        if (date == today()) System.currentTimeMillis() else moveTime(System.currentTimeMillis(), date)
+
+    /** 시각(시:분:초)은 그대로 두고 날짜만 바꾼다 */
+    fun moveTime(at: Long, date: String): Long {
+        val zone = java.time.ZoneId.systemDefault()
+        val time = java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalTime()
+        return LocalDate.parse(date).atTime(time).atZone(zone).toInstant().toEpochMilli()
+    }
+
+    /** 은행 내역 한 줄: balance 는 이 내역까지 반영한 잔액 */
+    data class LedgerRow(val log: GoalLog, val index: Int, val entry: GoalEntry, val balance: Double) {
+        val key: String get() = "${log.date}#$index#${entry.at}"
+        /** 그날 적은 내역이면 시각 (지난 날짜를 나중에 적었으면 null) */
+        val timeText: String?
+            get() {
+                val t = java.time.Instant.ofEpochMilli(entry.at).atZone(java.time.ZoneId.systemDefault())
+                return if (t.toLocalDate().toString() == log.date) "%02d:%02d".format(t.hour, t.minute) else null
+            }
+    }
+
+    /** 오래된 것부터 잔액을 쌓고, 최신이 위로 오게 돌려준다 */
+    fun statement(goal: Goal, logs: List<GoalLog>): List<LedgerRow> {
+        val flat = logs.filter { it.goalId == goal.id }
+            .flatMap { log -> log.items.mapIndexed { i, e -> Triple(log, i, e) } }
+            .sortedWith(compareBy({ it.first.date }, { it.third.at }))
+        var bal = 0.0
+        return flat.map { (log, i, e) -> bal += e.amount; LedgerRow(log, i, e, bal) }.reversed()
+    }
+
     fun progress(goal: Goal, logs: List<GoalLog>): Progress {
         val mine = logs.filter { it.goalId == goal.id }
         val todayKey = today()
@@ -355,8 +388,9 @@ object GoalRecorder {
     /** 가계부에 한 줄 더하기 (amount: + 입금, − 출금). date 는 yyyy-MM-dd, 지난 날짜도 된다 */
     fun addEntry(
         context: Context, repo: GoalRepository, goal: Goal, existing: GoalLog?, date: String, amount: Double, note: String,
+        at: Long? = null,
     ): GoalLog {
-        val entries = existing?.items.orEmpty() + GoalEntry(amount, note.trim())
+        val entries = existing?.items.orEmpty() + GoalEntry(amount, note.trim(), at ?: GoalLogic.entryTime(date))
         val log = GoalLog(goal.id, date, entries.sumOf { it.amount }, done = true, entries = entries)
         repo.setLog(log)
         if (date == GoalLogic.today()) GoalReminder.schedule(context, goal, loggedToday = true)
@@ -373,7 +407,8 @@ object GoalRecorder {
             val entries = log.items.toMutableList().also { it[index] = GoalEntry(amount, note.trim(), old.at) }
             repo.setLog(log.copy(value = entries.sumOf { it.amount }, entries = entries, note = "", updatedAt = System.currentTimeMillis()))
         } else {
-            addEntry(context, repo, goal, target, date, amount, note)
+            // 시각은 그대로 두고 날짜만 바꿔 옮긴다
+            addEntry(context, repo, goal, target, date, amount, note, GoalLogic.moveTime(old.at, date))
             removeEntry(context, repo, goal, log, index)
         }
     }

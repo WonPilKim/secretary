@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -411,7 +413,13 @@ fun GoalDetailScreen(id: Long, onEdit: () -> Unit, onBack: () -> Unit) {
             }
         }
         if (ledger && showLedger) {
-            LedgerList(g, logs, onEdit = { log, i -> entryToEdit = log to i }, onDelete = { log, i -> entryToDelete = log to i })
+            LedgerList(
+                g, logs,
+                onIn = { entryOut = false },
+                onOut = { entryOut = true },
+                onEdit = { log, i -> entryToEdit = log to i },
+                onDelete = { log, i -> entryToDelete = log to i },
+            )
         } else Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -537,6 +545,7 @@ fun GoalDetailScreen(id: Long, onEdit: () -> Unit, onBack: () -> Unit) {
                 initial = e,
                 initialDate = LocalDate.parse(log.date),
                 onDismiss = { entryToEdit = null },
+                onDelete = { entryToEdit = null; entryToDelete = log to i },
                 onSave = { date, amount, note ->
                     val target = allLogs.firstOrNull { it.goalId == g.id && it.date == date }
                     GoalRecorder.updateEntry(context, repo, g, log, i, target, date, amount, note)
@@ -629,61 +638,138 @@ private fun LedgerToday(goal: Goal, todayLog: GoalLog?, onIn: () -> Unit, onOut:
     }
 }
 
-/** 가계부 탭: 날짜별 입금·출금 내역, 그날 합계, 기준 대비 */
+/** 가계부 탭: 은행 입출금 내역처럼. 잔액 카드 · 입금/출금 버튼 · 걸러 보기 · 날짜별 묶음 · 줄마다 잔액 */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun LedgerList(goal: Goal, logs: List<GoalLog>, onEdit: (GoalLog, Int) -> Unit, onDelete: (GoalLog, Int) -> Unit) {
-    val base = GoalLogic.dailyBase(goal)
-    val byDate = logs.associateBy { it.date }
-    val today = LocalDate.now()
-    val first = LocalDate.ofEpochDay(minOf(GoalLogic.startDay(goal), logs.minOfOrNull { LocalDate.parse(it.date).toEpochDay() } ?: today.toEpochDay()))
-    // 기준이 있으면 기록 없는 날도 보여 준다 (최근 90일까지)
-    val days = generateSequence(today) { it.minusDays(1) }
-        .takeWhile { !it.isBefore(first) }
-        .take(if (base != null) 90 else 3650)
-        .filter { base != null || byDate.containsKey(it.toString()) }
-        .toList()
+private fun LedgerList(
+    goal: Goal,
+    logs: List<GoalLog>,
+    onIn: () -> Unit,
+    onOut: () -> Unit,
+    onEdit: (GoalLog, Int) -> Unit,
+    onDelete: (GoalLog, Int) -> Unit,
+) {
+    var kind by remember { mutableStateOf(0) } // 0 전체 · 1 입금 · 2 출금
+    var month by remember { mutableStateOf(java.time.YearMonth.now()) }
+    val all = GoalLogic.statement(goal, logs)
+    val inMonth = all.filter { java.time.YearMonth.from(LocalDate.parse(it.log.date)) == month }
+    val shown = inMonth.filter { kind == 0 || (if (kind == 1) it.entry.amount >= 0 else it.entry.amount < 0) }
+    val monthIn = inMonth.filter { it.entry.amount > 0 }.sumOf { it.entry.amount }
+    val monthOut = inMonth.filter { it.entry.amount < 0 }.sumOf { it.entry.amount }
+    val balance = all.firstOrNull()?.balance ?: 0.0
+    val money = goal.unit == "원"
+    val thisMonth = month == java.time.YearMonth.now()
+    val days = shown.groupBy { it.log.date }.toSortedMap(compareByDescending { it })
+    val colors = MaterialTheme.colorScheme
+
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (days.isEmpty()) item { Text("아직 기록이 없어요.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(days, key = { it.toString() }) { d ->
-            val log = byDate[d.toString()]
-            val sum = log?.items?.sumOf { it.amount } ?: 0.0
-            AppCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${formatDate(d)} (${d.format(DateTimeFormatter.ofPattern("E", Locale.KOREA))})",
-                            fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text(if (log == null) "기록 없음" else GoalLogic.signed(sum, goal.unit),
-                            fontWeight = FontWeight.Bold,
-                            color = if (log == null) MaterialTheme.colorScheme.onSurfaceVariant else signColor(sum))
-                        if (base != null) {
-                            val diff = sum - base
-                            Text(" (기준 ${GoalLogic.signed(diff, goal.unit)})", fontSize = 11.sp, color = signColor(diff))
+        item {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(androidx.compose.ui.graphics.Color(0xFF5B54F0), androidx.compose.ui.graphics.Color(0xFF4338CA))))
+                    .padding(16.dp),
+            ) {
+                val white = androidx.compose.ui.graphics.Color.White
+                Text(if (money) "지금까지 모은 돈 (잔액)" else "지금까지 쌓은 기록", color = white.copy(alpha = 0.85f), fontSize = 12.sp)
+                Text(GoalLogic.amount(balance, goal.unit), color = white, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+                val label = if (thisMonth) "이번 달" else "${month.year}년 ${month.monthValue}월"
+                Text(
+                    "$label ${GoalLogic.inLabel(goal.unit)} ${GoalLogic.signed(monthIn, goal.unit)}   " +
+                        "${GoalLogic.outLabel(goal.unit)} ${GoalLogic.signed(monthOut, goal.unit)}",
+                    color = white, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onIn, modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = PLUS)) { Text("+ ${GoalLogic.inLabel(goal.unit)}") }
+                OutlinedButton(onClick = onOut, modifier = Modifier.weight(1f)) {
+                    Text("− ${GoalLogic.outLabel(goal.unit)}", color = MINUS)
+                }
+            }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = kind == 0, onClick = { kind = 0 }, label = { Text("전체") })
+                FilterChip(selected = kind == 1, onClick = { kind = 1 }, label = { Text(GoalLogic.inLabel(goal.unit)) })
+                FilterChip(selected = kind == 2, onClick = { kind = 2 }, label = { Text(GoalLogic.outLabel(goal.unit)) })
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { month = month.minusMonths(1) }, contentPadding = PaddingValues(4.dp)) { Text("‹") }
+                Text("${month.year}.${month.monthValue}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                TextButton(onClick = { month = month.plusMonths(1) }, enabled = !thisMonth, contentPadding = PaddingValues(4.dp)) { Text("›") }
+            }
+        }
+        if (shown.isEmpty()) item {
+            Text(
+                if (all.isEmpty()) "아직 기록이 없어요. 위의 버튼으로 첫 기록을 남겨 보세요." else "이 달에는 기록이 없어요.",
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+        days.forEach { (date, rows) ->
+            item(key = date) {
+                val d = LocalDate.parse(date)
+                val net = rows.sumOf { it.entry.amount }
+                AppCard(Modifier.fillMaxWidth()) {
+                    Column {
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                            Text(
+                                "${formatDate(d)} (${d.format(DateTimeFormatter.ofPattern("E", Locale.KOREA))})" +
+                                    if (d == LocalDate.now()) " · 오늘" else "",
+                                fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(GoalLogic.signed(net, goal.unit), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = signColor(net))
                         }
-                    }
-                    log?.items?.forEachIndexed { i, e ->
-                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            // 줄을 누르면 고치기 (입금↔출금, 금액, 메모, 날짜)
-                            Row(Modifier.weight(1f).clickable { onEdit(log, i) }.padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Text(e.note.ifBlank { if (e.amount >= 0) GoalLogic.inLabel(goal.unit) else GoalLogic.outLabel(goal.unit) },
-                                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                                Text(GoalLogic.signed(e.amount, goal.unit), color = signColor(e.amount),
-                                    style = MaterialTheme.typography.bodyMedium)
-                                Icon(Icons.Filled.Edit, contentDescription = "내역 수정",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp).size(16.dp))
-                            }
-                            IconButton(onClick = { onDelete(log, i) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Filled.Delete, contentDescription = "내역 삭제",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        rows.forEach { r ->
+                            HorizontalDivider()
+                            val plus = r.entry.amount >= 0
+                            val label = if (plus) GoalLogic.inLabel(goal.unit) else GoalLogic.outLabel(goal.unit)
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .combinedClickable(
+                                        onClick = { onEdit(r.log, r.index) },
+                                        onLongClick = { onDelete(r.log, r.index) },
+                                        onClickLabel = "고치기",
+                                        onLongClickLabel = "삭제",
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(r.timeText.orEmpty(), fontSize = 11.sp, color = colors.onSurfaceVariant, modifier = Modifier.width(40.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            label, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
+                                            color = if (plus) PLUS else MINUS,
+                                            modifier = Modifier.clip(RoundedCornerShape(4.dp))
+                                                .background((if (plus) PLUS else MINUS).copy(alpha = 0.12f))
+                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(r.entry.note.ifBlank { label }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    Text("잔액 ${GoalLogic.amount(r.balance, goal.unit)}", fontSize = 11.sp, color = colors.onSurfaceVariant)
+                                }
+                                Text(GoalLogic.signed(r.entry.amount, goal.unit), fontWeight = FontWeight.ExtraBold, color = signColor(r.entry.amount))
                             }
                         }
                     }
                 }
             }
+        }
+        if (shown.isNotEmpty()) item {
+            Text(
+                "줄을 누르면 고칠 수 있고, 길게 누르면 삭제할 수 있어요.",
+                fontSize = 11.sp, color = colors.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
         }
     }
 }
@@ -696,6 +782,7 @@ private fun EntryDialog(
     onDismiss: () -> Unit,
     initial: GoalEntry? = null,
     initialDate: LocalDate? = null,
+    onDelete: (() -> Unit)? = null,
     onSave: (String, Double, String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -771,7 +858,12 @@ private fun EntryDialog(
                 Text(if (initial != null) "$kind · 수정 완료" else "$kind 기록")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
+        dismissButton = {
+            Row {
+                if (onDelete != null) TextButton(onClick = onDelete) { Text("삭제", color = MINUS) }
+                TextButton(onClick = onDismiss) { Text("취소") }
+            }
+        },
     )
 }
 
