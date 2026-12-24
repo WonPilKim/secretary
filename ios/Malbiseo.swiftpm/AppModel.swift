@@ -88,6 +88,7 @@ final class AppModel: ObservableObject {
 
     func signOut() {
         if let uid = session?.uid { LocalSnapshot.delete(uid: uid) }
+        MemoFileCache.clearAll()
         session = nil
         userName = ""
         memos = []
@@ -139,12 +140,13 @@ final class AppModel: ObservableObject {
 
     // MARK: 메모
 
-    func addMemo(_ text: String) async -> Bool {
+    func addMemo(_ text: String, files: [NewMemoFile] = []) async -> Bool {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return false }
+        guard !t.isEmpty || !files.isEmpty else { return false }
         do {
             let s = try await validSession()
-            let memo = try await FirebaseREST.addMemo(s, text: t)
+            for f in files { MemoFileCache.save(f.data, id: f.id) }
+            let memo = try await FirebaseREST.addMemo(s, text: t, files: files)
             memos.insert(memo, at: 0)
             noteSuccess()
             return true
@@ -157,11 +159,22 @@ final class AppModel: ObservableObject {
     func deleteMemo(_ memo: Memo) async {
         do {
             let s = try await validSession()
-            try await FirebaseREST.deleteMemo(s, id: memo.id)
+            let ids: [String] = (memo.attachments ?? []).map { $0.id }
+            try await FirebaseREST.deleteMemo(s, id: memo.id, fileIds: ids)
             memos.removeAll { $0.id == memo.id }
+            for i in ids { MemoFileCache.remove(i) }
         } catch {
             handle(error)
         }
+    }
+
+    /// 첨부 파일: 기기에 저장된 것이 있으면 그것을, 없으면 받아서 저장
+    func memoFile(_ id: String) async -> Data? {
+        if let d = MemoFileCache.load(id) { return d }
+        guard let s = try? await validSession(),
+              let d = try? await FirebaseREST.memoFile(s, id: id) else { return nil }
+        MemoFileCache.save(d, id: id)
+        return d
     }
 
     // MARK: 회의록

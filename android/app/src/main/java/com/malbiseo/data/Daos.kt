@@ -8,6 +8,7 @@ package com.malbiseo.data
 
 import android.util.Log
 import com.google.android.gms.tasks.Task
+import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
@@ -54,17 +55,48 @@ private fun <T> DocumentReference.docFlow(map: (DocumentSnapshot) -> T?): Flow<T
 private fun DocumentSnapshot.longId(): Long? = if (exists()) id.toLongOrNull() else null
 
 // ───────── 메모 ─────────
-class MemoRepository(private val col: CollectionReference) {
+class MemoRepository(private val col: CollectionReference, private val files: CollectionReference) {
     private fun from(d: DocumentSnapshot): Memo? {
         val id = d.longId() ?: return null
+        val atts = (d.get("attachments") as? List<*>).orEmpty().mapNotNull { a ->
+            val m = a as? Map<*, *> ?: return@mapNotNull null
+            val aid = m["id"] as? String ?: return@mapNotNull null
+            MemoAttachment(id = aid, type = m["type"] as? String ?: "photo", sec = (m["sec"] as? Number)?.toInt() ?: 0)
+        }
         return Memo(
             id = id,
             text = d.getString("text").orEmpty(),
             createdAt = d.getLong("createdAt") ?: 0L,
             updatedAt = d.getLong("updatedAt"),
+            attachments = atts,
         )
     }
-    private fun Memo.toMap() = mapOf("text" to text, "createdAt" to createdAt, "updatedAt" to updatedAt)
+    private fun Memo.toMap(): Map<String, Any?> {
+        val m = mutableMapOf<String, Any?>("text" to text, "createdAt" to createdAt, "updatedAt" to updatedAt)
+        if (attachments.isNotEmpty()) {
+            m["attachments"] = attachments.map { mapOf("id" to it.id, "type" to it.type, "sec" to it.sec.toLong()) }
+        }
+        return m
+    }
+
+    /** 첨부 파일 올리기 (메모 저장 전에) */
+    private fun putFiles(memoId: Long, list: List<NewMemoFile>) {
+        list.forEach { f ->
+            files.document(f.id).set(
+                mapOf(
+                    "memoId" to memoId.toString(),
+                    "type" to f.type,
+                    "mime" to f.mime,
+                    "data" to Blob.fromBytes(f.data),
+                    "sec" to f.sec.toLong(),
+                    "createdAt" to System.currentTimeMillis(),
+                ),
+            ).logFailure("첨부 저장")
+        }
+    }
+
+    /** 첨부 파일 내용 */
+    suspend fun file(id: String): ByteArray? = files.document(id).get().await().getBlob("data")?.toBytes()
 
     /** 빈 문자열이면 전체, 아니면 내용 검색 */
     fun search(q: String): Flow<List<Memo>> =
@@ -77,14 +109,25 @@ class MemoRepository(private val col: CollectionReference) {
     suspend fun list(): List<Memo> =
         col.orderBy("createdAt", Query.Direction.DESCENDING).get().await().documents.mapNotNull(::from)
 
-    fun insert(memo: Memo): Long {
+    fun insert(memo: Memo, newFiles: List<NewMemoFile> = emptyList()): Long {
         val id = if (memo.id == 0L) newId() else memo.id
-        col.document(id.toString()).set(memo.toMap()).logFailure("메모 저장")
+        putFiles(id, newFiles)
+        val all = memo.attachments + newFiles.map { MemoAttachment(it.id, it.type, it.sec) }
+        col.document(id.toString()).set(memo.copy(attachments = all).toMap()).logFailure("메모 저장")
         ReviewPrompt.recordSuccess()
         return id
     }
-    fun update(memo: Memo) { col.document(memo.id.toString()).set(memo.toMap()).logFailure("메모 수정") }
-    fun delete(memo: Memo) { col.document(memo.id.toString()).delete().logFailure("메모 삭제") }
+    /** 수정: 빠진 첨부는 지우고 새 첨부는 올린다 */
+    fun update(memo: Memo, newFiles: List<NewMemoFile> = emptyList(), removed: List<String> = emptyList()) {
+        putFiles(memo.id, newFiles)
+        removed.forEach { files.document(it).delete().logFailure("첨부 삭제") }
+        val all = memo.attachments + newFiles.map { MemoAttachment(it.id, it.type, it.sec) }
+        col.document(memo.id.toString()).set(memo.copy(attachments = all).toMap()).logFailure("메모 수정")
+    }
+    fun delete(memo: Memo) {
+        memo.attachments.forEach { files.document(it.id).delete().logFailure("첨부 삭제") }
+        col.document(memo.id.toString()).delete().logFailure("메모 삭제")
+    }
 }
 
 // ───────── 회의록 ─────────

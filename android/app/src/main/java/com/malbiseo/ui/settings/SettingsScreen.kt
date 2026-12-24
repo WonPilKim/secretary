@@ -231,6 +231,7 @@ fun SettingsScreen() {
                             .forEach { ReminderScheduler.cancel(context, it.id) }
                     }
                     context.app().chatLog.clear()
+                    com.malbiseo.ui.memo.MemoFileCache.clear(context)
                     context.app().auth.logout()
                 }
             },

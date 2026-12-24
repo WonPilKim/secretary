@@ -17,7 +17,16 @@ enum ShareText {
         return t + "\n말비서에서 보냄 · malbiseo.kr/app"
     }
 
-    static func memo(_ m: Memo) -> String { m.text + "\n\n말비서에서 보냄 · malbiseo.kr/app" }
+    static func memo(_ m: Memo) -> String {
+        let atts: [MemoAttachment] = m.attachments ?? []
+        let photos: Int = atts.filter { $0.type == "photo" }.count
+        let audios: Int = atts.count - photos
+        var extra = ""
+        if photos > 0 { extra += "사진 " + String(photos) + "장 " }
+        if audios > 0 { extra += "음성 " + String(audios) + "개 " }
+        if !extra.isEmpty { extra = "\n(" + extra + "첨부 · 앱에서 볼 수 있어요)" }
+        return m.text + extra + "\n\n말비서에서 보냄 · malbiseo.kr/app"
+    }
 
     static func meeting(_ m: Meeting) -> String {
         var t = "\(m.title)\n\(Fmt.dateTime.string(from: m.createdAt))\n\n"

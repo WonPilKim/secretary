@@ -40,6 +40,15 @@ main.wide{max-width:1080px;padding-left:20px;padding-right:20px}
 .memo{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
 .memo .txt{white-space:pre-wrap;flex:1}
 .memo .foot{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--muted)}
+.atts{display:flex;flex-wrap:wrap;gap:8px}
+.att-photo{width:84px;height:84px;border-radius:12px;border:0;padding:0;overflow:hidden;cursor:zoom-in;background:rgba(99,102,241,.08);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px}
+.att-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.att-audio{display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 14px;border-radius:20px;border:0;cursor:pointer;background:rgba(99,102,241,.12);color:#6366f1;font-weight:700;font-size:14px;font-variant-numeric:tabular-nums}
+.att-audio:disabled{opacity:.6;cursor:default}
+.lightbox{position:fixed;inset:0;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;z-index:100;cursor:zoom-out}
+.lightbox img{max-width:94vw;max-height:90vh;border-radius:8px}
+.lightbox .x{position:absolute;top:14px;right:18px;color:#fff;background:none;border:0;font-size:30px;cursor:pointer;line-height:1}
+.lightbox a{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);color:#fff;background:rgba(255,255,255,.15);padding:8px 16px;border-radius:20px;text-decoration:none;font-size:14px}
 .sched h3{font-size:16px;margin:20px 0 8px}
 .viewbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
@@ -294,12 +303,66 @@ main.wide{max-width:1080px;padding-left:20px;padding-right:20px}
     det.appendChild(tr);
   }
 
+  // ── 메모 첨부 (사진·음성): users/{uid}/memoFiles/{id} 에서 필요할 때 받아 이 탭에서만 기억 ──
+  var fileCache={}, audioNow=null;
+  function memoFile(id){
+    if(!fileCache[id]) fileCache[id]=get('users/'+session.uid+'/memoFiles/'+encodeURIComponent(id)).then(function(d){
+      var f=d&&d.fields; if(!f||!f.data||!f.data.bytesValue) throw new Error('none');
+      var bin=atob(f.data.bytesValue), arr=new Uint8Array(bin.length);
+      for(var i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i);
+      var mime=(f.mime&&f.mime.stringValue)||((f.type&&f.type.stringValue)==='audio'?'audio/mp4':'image/jpeg');
+      return URL.createObjectURL(new Blob([arr],{type:mime}));
+    }).catch(function(e){ delete fileCache[id]; throw e; });
+    return fileCache[id];
+  }
+  function clock(s){ s=Number(s)||0; var m=Math.floor(s/60),r=s%60; return m+':'+(r<10?'0':'')+r; }
+  function openPhoto(url){
+    var lb=el('div','lightbox'); var img=el('img'); img.src=url; img.alt='첨부 사진';
+    var x=el('button','x','×'); x.type='button'; x.setAttribute('aria-label','닫기');
+    var a=el('a',null,'사진 저장'); a.href=url; a.download='malbiseo-photo.jpg';
+    a.onclick=function(e){ e.stopPropagation(); };
+    lb.appendChild(img); lb.appendChild(x); lb.appendChild(a);
+    var close=function(){ lb.remove(); document.removeEventListener('keydown',esc); };
+    var esc=function(e){ if(e.key==='Escape') close(); };
+    lb.onclick=close; document.addEventListener('keydown',esc); document.body.appendChild(lb);
+  }
+  function attRow(list){
+    var row=el('div','atts');
+    list.forEach(function(a){
+      if(!a||!a.id) return;
+      if(a.type==='audio'){
+        var b=el('button','att-audio','▶ 음성 '+clock(a.sec)); b.type='button';
+        b.onclick=function(){
+          if(audioNow&&audioNow.btn===b){ audioNow.au.pause(); audioNow.done(); return; }
+          if(audioNow){ audioNow.au.pause(); audioNow.done(); }
+          b.disabled=true; b.textContent='… 음성 '+clock(a.sec);
+          memoFile(a.id).then(function(url){
+            var au=new Audio(url); b.disabled=false; b.textContent='■ 음성 '+clock(a.sec);
+            var cur={au:au,btn:b,done:function(){ b.textContent='▶ 음성 '+clock(a.sec); if(audioNow===cur) audioNow=null; }};
+            audioNow=cur; au.onended=cur.done;
+            au.play().catch(function(){ cur.done(); b.textContent='재생할 수 없어요'; });
+          },function(){ b.disabled=false; b.textContent='음성을 불러오지 못했어요'; });
+        };
+        row.appendChild(b);
+      }else{
+        var p=el('button','att-photo','…'); p.type='button'; p.setAttribute('aria-label','첨부 사진 크게 보기');
+        memoFile(a.id).then(function(url){
+          p.textContent=''; var img=el('img'); img.src=url; img.alt='첨부 사진'; p.appendChild(img);
+          p.onclick=function(){ openPhoto(url); };
+        },function(){ p.textContent='사진 없음'; });
+        row.appendChild(p);
+      }
+    });
+    return row;
+  }
+
   function renderMemos(){
     var box=$('pMemos'); clear(box);
     var items=data.memos.filter(function(m){return match(m.text);});
     if(!items.length){ box.appendChild(el('div','empty',data.memos.length?'검색 결과가 없어요.':'아직 메모가 없어요.')); return; }
     items.forEach(function(m){
-      var c=el('div','memo'); c.appendChild(el('div','txt',m.text));
+      var c=el('div','memo'); if(m.text) c.appendChild(el('div','txt',m.text));
+      if(m.attachments&&m.attachments.length) c.appendChild(attRow(m.attachments));
       var f=el('div','foot'); f.appendChild(el('span',null,fShort.format(m.updatedAt||m.createdAt)));
       var b=el('button','btn','복사'); b.type='button'; b.style.padding='4px 10px'; b.onclick=function(){copy(m.text,b);};
       f.appendChild(b); c.appendChild(f); box.appendChild(c);
@@ -584,7 +647,7 @@ main.wide{max-width:1080px;padding-left:20px;padding-right:20px}
     catch(err){ $('loginErr').textContent=err.message; }
     finally{ btn.disabled=false; btn.textContent='로그인'; }
   });
-  $('logout').onclick=function(){ clearSession(); data={meetings:[],memos:[],schedules:[]}; selected=null; showLogin(); };
+  $('logout').onclick=function(){ for(var k in fileCache) fileCache[k].then(function(u){URL.revokeObjectURL(u);},function(){}); fileCache={}; if(audioNow){audioNow.au.pause();audioNow=null;} clearSession(); data={meetings:[],memos:[],schedules:[]}; selected=null; showLogin(); };
   $('reload').onclick=loadAll;
   $('q').addEventListener('input',render);
   document.querySelectorAll('.tab').forEach(function(t){ t.onclick=function(){ tab=t.dataset.tab; $('q').value=''; render(); }; });

@@ -13,8 +13,8 @@ android {
         applicationId = "com.malbiseo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 24
-        versionName = "0.6.9"
+        versionCode = 25
+        versionName = "0.7.0"
     }
 
     buildTypes {

@@ -81,9 +81,15 @@ struct MemoCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(memo.text).font(.body).frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 8) {
+                if !memo.text.isEmpty {
+                    Text(memo.text).font(.body).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let atts = memo.attachments, !atts.isEmpty {
+                    MemoAttachRow(attachments: atts)
+                }
                 Text(Fmt.shortDateTime.string(from: memo.createdAt)).font(.caption).foregroundColor(.subText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             Menu {
                 ShareLink(item: ShareText.memo(memo)) { Label("공유 (카카오톡 등)", systemImage: "square.and.arrow.up") }
@@ -108,22 +114,26 @@ struct NewMemoView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var files: [NewMemoFile] = []
     @State private var saving = false
 
     var body: some View {
         NavigationStack {
+            ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 TextEditor(text: $text)
                     .padding(8)
                     .background(Color.cardBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.cardBorder, lineWidth: 1))
-                    .frame(minHeight: 220)
+                    .frame(minHeight: 200)
                 Text("키보드로 입력이 안 되면 다른 앱에서 복사한 글을 길게 눌러 붙여넣을 수 있어요.")
                     .font(.footnote).foregroundColor(.subText)
-                Spacer()
+                MemoAttachEditor(files: $files)
+                    .padding(.top, 6)
             }
             .padding(16)
+            }
             .background(Color.appBackground.ignoresSafeArea())
             .navigationTitle("새 메모")
             .navigationBarTitleDisplayMode(.inline)
@@ -133,12 +143,12 @@ struct NewMemoView: View {
                     Button(saving ? "저장 중…" : "저장") {
                         saving = true
                         Task {
-                            let ok = await model.addMemo(text)
+                            let ok = await model.addMemo(text, files: files)
                             saving = false
                             if ok { dismiss() }
                         }
                     }
-                    .disabled(saving || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(saving || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty))
                 }
             }
         }

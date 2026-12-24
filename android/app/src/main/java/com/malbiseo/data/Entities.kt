@@ -18,6 +18,24 @@ data class Memo(
     val text: String,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long? = null,
+    /** 사진·음성 첨부 목록 (파일은 users/{uid}/memoFiles/{id} 에 따로 저장) */
+    val attachments: List<MemoAttachment> = emptyList(),
+)
+
+/** 메모 첨부. type 은 "photo" 또는 "audio", sec 는 음성 길이(초) */
+data class MemoAttachment(
+    val id: String,
+    val type: String,
+    val sec: Int = 0,
+)
+
+/** 저장하기 전의 첨부 파일 */
+data class NewMemoFile(
+    val id: String,
+    val type: String,
+    val mime: String,
+    val data: ByteArray,
+    val sec: Int = 0,
 )
 
 data class Meeting(

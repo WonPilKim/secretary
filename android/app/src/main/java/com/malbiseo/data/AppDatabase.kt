@@ -8,6 +8,7 @@ import com.google.firebase.firestore.FirebaseFirestore
  * Firestore 구조
  *   users/{uid}                       ← 이름, 아이디, 가입일
  *   users/{uid}/memos/{id}
+ *   users/{uid}/memoFiles/{id}         ← 메모 첨부 (사진·음성)
  *   users/{uid}/meetings/{id}
  *   users/{uid}/schedules/{id}
  *   users/{uid}/goals/{id}
@@ -16,7 +17,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 class UserData(val uid: String) {
     private val root = FirebaseFirestore.getInstance().collection("users").document(uid)
 
-    val memos = MemoRepository(root.collection("memos"))
+    val memos = MemoRepository(root.collection("memos"), root.collection("memoFiles"))
     val meetings = MeetingRepository(root.collection("meetings"))
     val schedules = ScheduleRepository(root.collection("schedules"))
     val goals = GoalRepository(root.collection("goals"), root.collection("goalLogs"))

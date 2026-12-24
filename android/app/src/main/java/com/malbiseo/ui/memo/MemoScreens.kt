@@ -51,6 +51,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.malbiseo.app
 import com.malbiseo.data.Memo
+import com.malbiseo.data.MemoAttachment
+import com.malbiseo.data.NewMemoFile
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.malbiseo.speech.rememberSpeechController
 import com.malbiseo.speech.rememberWithMicPermission
 import com.malbiseo.ui.common.AppCard
@@ -104,7 +108,13 @@ fun MemoListScreen(onOpen: (Long) -> Unit) {
                         AppCard(onClick = { onOpen(m.id) }, modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(m.text, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                                    if (m.text.isNotEmpty()) {
+                                        Text(m.text, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                                    }
+                                    if (m.attachments.isNotEmpty()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        MemoAttachRow(m.attachments)
+                                    }
                                     Spacer(Modifier.height(4.dp))
                                     Text(
                                         "작성 ${formatDateTime(m.createdAt)}" +
@@ -148,12 +158,17 @@ fun MemoEditScreen(id: Long, onDone: () -> Unit) {
     var loaded by rememberSaveable { mutableStateOf(false) }
     var original by remember { mutableStateOf<Memo?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var kept by remember { mutableStateOf<List<MemoAttachment>>(emptyList()) }
+    var removed by remember { mutableStateOf<List<String>>(emptyList()) }
+    var newFiles by remember { mutableStateOf<List<NewMemoFile>>(emptyList()) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     LaunchedEffect(id) {
         if (!isNew) {
             val m = dao.get(id)
             original = m
+            if (m != null) kept = m.attachments
             if (!loaded && m != null) text = m.text
         }
         loaded = true
@@ -166,14 +181,14 @@ fun MemoEditScreen(id: Long, onDone: () -> Unit) {
 
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenHeader(if (isNew) "메모 작성" else "메모 수정", onBack = onDone)
-        Column(Modifier.padding(horizontal = 16.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it; error = null },
                 placeholder = { Text("메모 내용을 입력하세요.") },
                 isError = error != null,
                 supportingText = { error?.let { Text(it) } },
-                modifier = Modifier.fillMaxWidth().height(240.dp),
+                modifier = Modifier.fillMaxWidth().height(200.dp),
             )
             if (speech.listening) {
                 Text("듣는 중… ${speech.partial}", color = MaterialTheme.colorScheme.primary)
@@ -188,18 +203,28 @@ fun MemoEditScreen(id: Long, onDone: () -> Unit) {
                 Spacer(Modifier.weight(1f))
                 Button(onClick = {
                     val t = text.trim()
-                    if (t.isEmpty()) {
-                        error = "내용을 입력해 주세요."
+                    if (t.isEmpty() && kept.isEmpty() && newFiles.isEmpty()) {
+                        error = "내용을 입력하거나 사진·음성을 넣어 주세요."
                         return@Button
                     }
                     scope.launch {
                         val o = original
-                        if (o == null) dao.insert(Memo(text = t))
-                        else dao.update(o.copy(text = t, updatedAt = System.currentTimeMillis()))
+                        newFiles.forEach { MemoFileCache.save(context, it.id, it.data) }
+                        if (o == null) dao.insert(Memo(text = t), newFiles)
+                        else dao.update(o.copy(text = t, updatedAt = System.currentTimeMillis(), attachments = kept), newFiles, removed)
+                        removed.forEach { MemoFileCache.file(context, it).delete() }
                         onDone()
                     }
                 }) { Text(if (isNew) "저장" else "수정 완료") }
             }
+            Spacer(Modifier.height(16.dp))
+            MemoAttachEditor(
+                existing = kept,
+                onRemoveExisting = { a -> kept = kept.filterNot { it.id == a.id }; removed = removed + a.id },
+                files = newFiles,
+                onFilesChange = { newFiles = it; error = null },
+            )
+            Spacer(Modifier.height(24.dp))
         }
     }
 }

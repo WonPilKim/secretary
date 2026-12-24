@@ -28,10 +28,29 @@ struct AppError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+/// 메모 첨부 (사진·음성). 파일 자체는 users/{uid}/memoFiles/{id} 에 따로 저장한다
+struct MemoAttachment: Identifiable, Codable, Hashable {
+    let id: String
+    /// "photo" 또는 "audio"
+    let type: String
+    /// 음성 길이(초). 사진은 0
+    var sec: Int = 0
+}
+
 struct Memo: Identifiable, Codable {
     let id: String
     let text: String
     let createdAt: Date
+    var attachments: [MemoAttachment]? = nil
+}
+
+/// 저장하기 전의 첨부 파일
+struct NewMemoFile: Identifiable {
+    let id: String
+    let type: String
+    let mime: String
+    let data: Data
+    var sec: Int = 0
 }
 
 struct Meeting: Identifiable, Codable {
@@ -191,7 +210,7 @@ enum FirebaseREST {
         guard fresh.uid == current.uid else { throw AppError(message: "계정 정보가 맞지 않아요.") }
 
         let docsRoot = "projects/\(FirebaseConfig.projectId)/databases/(default)/documents/"
-        for col in ["memos", "meetings", "schedules", "goals", "goalLogs"] {
+        for col in ["memos", "memoFiles", "meetings", "schedules", "goals", "goalLogs"] {
             let ids = try await list(fresh, col, orderBy: "__name__").map { $0.0 }
             var i = 0
             while i < ids.count {
@@ -276,7 +295,13 @@ enum FirebaseREST {
     /// 내 메모 (최신순)
     static func memos(_ s: Session) async throws -> [Memo] {
         try await list(s, "memos", orderBy: "createdAt desc").map { (id, f) -> Memo in
-            Memo(id: id, text: str(f["text"]), createdAt: date(f["createdAt"]))
+            let raw = ((f["attachments"] as? [String: Any])?["arrayValue"] as? [String: Any])?["values"] as? [[String: Any]] ?? []
+            let atts = raw.compactMap { a -> MemoAttachment? in
+                guard let m = (a["mapValue"] as? [String: Any])?["fields"] as? [String: Any] else { return nil }
+                let aid = str(m["id"])
+                return aid.isEmpty ? nil : MemoAttachment(id: aid, type: str(m["type"]), sec: Int(int(m["sec"])))
+            }
+            return Memo(id: id, text: str(f["text"]), createdAt: date(f["createdAt"]), attachments: atts.isEmpty ? nil : atts)
         }
     }
 
@@ -334,21 +359,55 @@ enum FirebaseREST {
         String(Int64(Date().timeIntervalSince1970 * 1000) * 1000 + Int64.random(in: 0..<1000))
     }
 
-    static func addMemo(_ s: Session, text: String) async throws -> Memo {
+    static func addMemo(_ s: Session, text: String, files: [NewMemoFile] = []) async throws -> Memo {
         let id = newId()
         let now = Date()
-        _ = try await send(s, method: "PATCH", path: "users/\(s.uid)/memos/\(id)", body: [
-            "fields": [
-                "text": ["stringValue": text],
-                "createdAt": ["integerValue": String(Int64(now.timeIntervalSince1970 * 1000))],
-                "updatedAt": ["nullValue": NSNull()],
-            ] as [String: Any],
-        ])
-        return Memo(id: id, text: text, createdAt: now)
+        // 첨부 파일을 먼저 올리고, 메모에는 첨부 목록(id·종류·길이)만 적는다
+        var atts: [MemoAttachment] = []
+        for f in files {
+            _ = try await send(s, method: "PATCH", path: "users/\(s.uid)/memoFiles/\(f.id)", body: [
+                "fields": [
+                    "memoId": ["stringValue": id],
+                    "type": ["stringValue": f.type],
+                    "mime": ["stringValue": f.mime],
+                    "data": ["bytesValue": f.data.base64EncodedString()],
+                    "sec": ["integerValue": String(f.sec)],
+                    "createdAt": ["integerValue": ms(now)],
+                ] as [String: Any],
+            ])
+            atts.append(MemoAttachment(id: f.id, type: f.type, sec: f.sec))
+        }
+        let attValues: [[String: Any]] = atts.map { a in
+            ["mapValue": ["fields": [
+                "id": ["stringValue": a.id],
+                "type": ["stringValue": a.type],
+                "sec": ["integerValue": String(a.sec)],
+            ] as [String: Any]]]
+        }
+        var fields: [String: Any] = [
+            "text": ["stringValue": text],
+            "createdAt": ["integerValue": ms(now)],
+            "updatedAt": ["nullValue": NSNull()],
+        ]
+        if !attValues.isEmpty { fields["attachments"] = ["arrayValue": ["values": attValues]] }
+        _ = try await send(s, method: "PATCH", path: "users/\(s.uid)/memos/\(id)", body: ["fields": fields])
+        return Memo(id: id, text: text, createdAt: now, attachments: atts.isEmpty ? nil : atts)
     }
 
-    static func deleteMemo(_ s: Session, id: String) async throws {
-        _ = try await send(s, method: "DELETE", path: "users/\(s.uid)/memos/\(id)")
+    /// 메모와 그 첨부 파일을 함께 지운다
+    static func deleteMemo(_ s: Session, id: String, fileIds: [String] = []) async throws {
+        let docsRoot = "projects/\(FirebaseConfig.projectId)/databases/(default)/documents/"
+        var writes: [[String: String]] = fileIds.map { ["delete": docsRoot + "users/\(s.uid)/memoFiles/\($0)"] }
+        writes.append(["delete": docsRoot + "users/\(s.uid)/memos/\(id)"])
+        try await commit(s, writes: writes)
+    }
+
+    /// 첨부 파일 내용 (사진 JPEG, 음성 m4a 등)
+    static func memoFile(_ s: Session, id: String) async throws -> Data? {
+        guard let doc = try await get("users/\(s.uid)/memoFiles/\(id)", session: s),
+              let fields = doc["fields"] as? [String: Any],
+              let b64 = (fields["data"] as? [String: Any])?["bytesValue"] as? String else { return nil }
+        return Data(base64Encoded: b64)
     }
 
     static func setScheduleDone(_ s: Session, id: String, done: Bool) async throws {
