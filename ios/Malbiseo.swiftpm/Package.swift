@@ -9,6 +9,8 @@ import AppleProductTypes
 
 let package = Package(
     name: "Malbiseo",
+    // 앱 기본 언어를 한국어로: 카메라·사진 고르기 같은 시스템 화면도 한국어로 나온다
+    defaultLocalization: "ko",
     platforms: [
         .iOS("16.0")
     ],
@@ -19,7 +21,7 @@ let package = Package(
             bundleIdentifier: "com.malbiseo.app",
             teamIdentifier: "87N6H65VPW",
             displayVersion: "1.1.1",
-            bundleVersion: "30",
+            bundleVersion: "31",
             appIcon: .asset("AppIcon"),
             accentColor: .presetColor(.indigo),
             supportedDeviceFamilies: [
@@ -40,7 +42,8 @@ let package = Package(
             name: "AppModule",
             path: ".",
             resources: [
-                .process("Assets.xcassets")
+                .process("Assets.xcassets"),
+                .process("Localization")
             ]
         )
     ]
