@@ -115,7 +115,7 @@ fun GoalListScreen(onOpen: (Long) -> Unit, onAdd: () -> Unit, onEdit: (Long) -> 
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            ScreenHeader("목표", subtitle = "매일 조금씩, 꾸준히")
+            ScreenHeader("목표", subtitle = GOAL_CHEERS[LocalDate.now().dayOfYear % GOAL_CHEERS.size])
             val list = goals
             when {
                 list == null -> Unit
@@ -1952,3 +1952,6 @@ private fun GoalIcon(g: Goal, goals: List<Goal>) {
         contentAlignment = Alignment.Center,
     ) { Text(goalEmoji(g), fontSize = 15.sp) }
 }
+
+/** 목표 위 응원 문구 (날마다 바뀐다) */
+private val GOAL_CHEERS = listOf("매일 조금씩, 꾸준히", "오늘의 한 걸음이 목표를 만들어요", "어제보다 조금 더", "작은 습관이 큰 변화를 만들어요", "포기하지 않으면 도착해요", "오늘도 목표에 한 칸 더 가까이", "꾸준함이 이겨요", "잘하고 있어요, 계속 가 봐요")

@@ -15,11 +15,19 @@ struct GoalTabView: View {
     @State private var month = Date()
     @State private var dayRecord: DayRecordRequest?
 
+    /// 목표 위 응원 문구 (날마다 바뀐다)
+    static let cheers: [String] = ["매일 조금씩, 꾸준히", "오늘의 한 걸음이 목표를 만들어요", "어제보다 조금 더", "작은 습관이 큰 변화를 만들어요", "포기하지 않으면 도착해요", "오늘도 목표에 한 칸 더 가까이", "꾸준함이 이겨요", "잘하고 있어요, 계속 가 봐요"]
+
+    static func cheer() -> String {
+        let n: Int = Calendar.current.ordinality(of: .day, in: .year, for: Date()) ?? 0
+        return cheers[n % cheers.count]
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
         ZStack(alignment: .bottomTrailing) {
             TabScreen {
-                ScreenHeader(title: "목표", subtitle: "매일 조금씩, 꾸준히")
+                ScreenHeader(title: "목표", subtitle: Self.cheer())
 
                 if model.loading && model.goals.isEmpty {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)
