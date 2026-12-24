@@ -336,14 +336,24 @@ enum GoalLogic {
 
     /// 은행 입출금 내역처럼: 오래된 것부터 잔액을 쌓고, 최신이 위로 오게 돌려준다
     static func statement(_ g: Goal, _ logs: [GoalLog]) -> [LedgerRow] {
-        let flat = logs.filter { $0.goalId == g.id }
-            .flatMap { log in log.items.enumerated().map { (log, $0.offset, $0.element) } }
-            .sorted { a, b in a.0.date != b.0.date ? a.0.date < b.0.date : a.2.at < b.2.at }
-        var bal = 0.0
+        // 타입 추론이 오래 걸리지 않게 단계별로 나눠 계산한다
+        var flat: [LedgerRow] = []
+        for log in logs where log.goalId == g.id {
+            let items: [GoalEntry] = log.items
+            for i in 0..<items.count {
+                flat.append(LedgerRow(log: log, index: i, entry: items[i], balance: 0))
+            }
+        }
+        flat.sort { (a: LedgerRow, b: LedgerRow) -> Bool in
+            if a.log.date != b.log.date { return a.log.date < b.log.date }
+            return a.entry.at < b.entry.at
+        }
+        var bal: Double = 0
         var out: [LedgerRow] = []
-        for (log, i, e) in flat {
-            bal += e.amount
-            out.append(LedgerRow(log: log, index: i, entry: e, balance: bal))
+        out.reserveCapacity(flat.count)
+        for r in flat {
+            bal += r.entry.amount
+            out.append(LedgerRow(log: r.log, index: r.index, entry: r.entry, balance: bal))
         }
         return out.reversed()
     }

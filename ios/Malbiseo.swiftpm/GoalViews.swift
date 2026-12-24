@@ -646,22 +646,22 @@ struct GoalLedgerList: View {
     }()
 
     var body: some View {
-        let all = GoalLogic.statement(goal, logs)
+        let all: [GoalLogic.LedgerRow] = GoalLogic.statement(goal, logs)
         let cal = Calendar.current
-        let inMonth = all.filter { r in
-            guard let d = GoalLogic.date(fromKey: r.log.date) else { return false }
-            return cal.isDate(d, equalTo: month, toGranularity: .month)
-        }
-        let shown = inMonth.filter { kind == 0 || (kind == 1 ? $0.entry.amount >= 0 : $0.entry.amount < 0) }
-        let monthIn = inMonth.filter { $0.entry.amount > 0 }.reduce(0) { $0 + $1.entry.amount }
-        let monthOut = inMonth.filter { $0.entry.amount < 0 }.reduce(0) { $0 + $1.entry.amount }
-        let balance = all.first?.balance ?? 0
-        let money = goal.unit == "원"
-        let thisMonth = cal.isDate(month, equalTo: Date(), toGranularity: .month)
-        // 날짜별로 묶기 (최신 날짜가 위)
-        let days = Dictionary(grouping: shown, by: { $0.log.date })
-            .map { LedgerDay(key: $0.key, rows: $0.value) }
-            .sorted { $0.key > $1.key }
+        let inMonth: [GoalLogic.LedgerRow] = rows(all, in: month)
+        let shown: [GoalLogic.LedgerRow] = filtered(inMonth)
+        let monthIn: Double = total(inMonth, positive: true)
+        let monthOut: Double = total(inMonth, positive: false)
+        let balance: Double = all.first?.balance ?? 0
+        let money: Bool = goal.unit == "원"
+        let thisMonth: Bool = cal.isDate(month, equalTo: Date(), toGranularity: .month)
+        let days: [LedgerDay] = group(shown)
+        let monthName: String = thisMonth ? "이번 달" : Self.monthFmt.string(from: month)
+        let inText: String = monthName + " " + GoalLogic.inLabel(goal.unit) + " " + GoalLogic.signed(monthIn, goal.unit)
+        let outText: String = GoalLogic.outLabel(goal.unit) + " " + GoalLogic.signed(monthOut, goal.unit)
+        let kindLabel: String = kind == 1 ? GoalLogic.inLabel(goal.unit) : GoalLogic.outLabel(goal.unit)
+        let emptyText: String = all.isEmpty ? "아직 기록이 없어요. 위의 버튼으로 첫 기록을 남겨 보세요."
+            : (kind == 0 ? "이 달에는 기록이 없어요." : "이 달에는 " + kindLabel + " 내역이 없어요.")
 
         VStack(alignment: .leading, spacing: 10) {
             // 잔액 카드
@@ -669,8 +669,8 @@ struct GoalLedgerList: View {
                 Text(money ? "지금까지 모은 돈 (잔액)" : "지금까지 쌓은 기록").font(.caption).opacity(0.85)
                 Text(GoalLogic.amount(balance, goal.unit)).font(.system(size: 28, weight: .heavy))
                 HStack(spacing: 14) {
-                    Text("\(thisMonth ? "이번 달" : Self.monthFmt.string(from: month)) \(GoalLogic.inLabel(goal.unit)) \(GoalLogic.signed(monthIn, goal.unit))")
-                    Text("\(GoalLogic.outLabel(goal.unit)) \(GoalLogic.signed(monthOut, goal.unit))")
+                    Text(inText)
+                    Text(outText)
                 }
                 .font(.caption.weight(.semibold))
             }
@@ -712,28 +712,28 @@ struct GoalLedgerList: View {
             .foregroundColor(.brand)
 
             if kind != 0 && !shown.isEmpty {
-                let sum = shown.reduce(0) { $0 + $1.entry.amount }
+                let fsum: Double = sum(shown)
                 HStack {
-                    Text("\(kind == 1 ? GoalLogic.inLabel(goal.unit) : GoalLogic.outLabel(goal.unit)) 내역만 · \(shown.count)건")
+                    Text(kindLabel + " 내역만 · " + String(shown.count) + "건")
                         .font(.footnote.weight(.semibold))
                     Spacer()
-                    Text("합계 \(GoalLogic.signed(sum, goal.unit))").font(.footnote.weight(.heavy)).foregroundColor(ledgerColor(sum))
+                    Text("합계 " + GoalLogic.signed(fsum, goal.unit)).font(.footnote.weight(.heavy)).foregroundColor(ledgerColor(fsum))
                 }
                 .padding(.horizontal, 4)
             }
             if shown.isEmpty {
-                Text(all.isEmpty ? "아직 기록이 없어요. 위의 버튼으로 첫 기록을 남겨 보세요."
-                     : (kind == 0 ? "이 달에는 기록이 없어요." : "이 달에는 \(kind == 1 ? GoalLogic.inLabel(goal.unit) : GoalLogic.outLabel(goal.unit)) 내역이 없어요."))
+                Text(emptyText)
                     .font(.subheadline).foregroundColor(.subText).padding(.vertical, 20)
                     .frame(maxWidth: .infinity)
             }
 
             ForEach(days) { day in
-                let net = day.rows.reduce(0) { $0 + $1.entry.amount }
-                let d = GoalLogic.date(fromKey: day.key) ?? Date()
+                let net: Double = sum(day.rows)
+                let d: Date = GoalLogic.date(fromKey: day.key) ?? Date()
+                let dayTitle: String = KoDate.weekday.string(from: d) + (day.key == GoalLogic.todayKey() ? " · 오늘" : "")
                 VStack(spacing: 0) {
                     HStack {
-                        Text(KoDate.weekday.string(from: d) + (day.key == GoalLogic.todayKey() ? " · 오늘" : ""))
+                        Text(dayTitle)
                             .font(.caption.weight(.bold)).foregroundColor(.subText)
                         Spacer()
                         Text(GoalLogic.signed(net, goal.unit)).font(.caption.weight(.bold)).foregroundColor(ledgerColor(net))
@@ -757,6 +757,48 @@ struct GoalLedgerList: View {
                     .font(.caption2).foregroundColor(.subText).frame(maxWidth: .infinity)
             }
         }
+    }
+
+    private func rows(_ all: [GoalLogic.LedgerRow], in m: Date) -> [GoalLogic.LedgerRow] {
+        let cal = Calendar.current
+        var out: [GoalLogic.LedgerRow] = []
+        for r in all {
+            if let d = GoalLogic.date(fromKey: r.log.date), cal.isDate(d, equalTo: m, toGranularity: .month) { out.append(r) }
+        }
+        return out
+    }
+
+    private func filtered(_ list: [GoalLogic.LedgerRow]) -> [GoalLogic.LedgerRow] {
+        if kind == 0 { return list }
+        var out: [GoalLogic.LedgerRow] = []
+        for r in list {
+            let plus: Bool = r.entry.amount >= 0
+            if (kind == 1) == plus { out.append(r) }
+        }
+        return out
+    }
+
+    private func total(_ list: [GoalLogic.LedgerRow], positive: Bool) -> Double {
+        var t: Double = 0
+        for r in list where (positive ? r.entry.amount > 0 : r.entry.amount < 0) { t += r.entry.amount }
+        return t
+    }
+
+    private func sum(_ list: [GoalLogic.LedgerRow]) -> Double {
+        var t: Double = 0
+        for r in list { t += r.entry.amount }
+        return t
+    }
+
+    private func group(_ list: [GoalLogic.LedgerRow]) -> [LedgerDay] {
+        var byDate: [String: [GoalLogic.LedgerRow]] = [:]
+        var order: [String] = []
+        for r in list {
+            if byDate[r.log.date] == nil { order.append(r.log.date) }
+            byDate[r.log.date, default: []].append(r)
+        }
+        order.sort(by: >)
+        return order.map { (k: String) -> LedgerDay in LedgerDay(key: k, rows: byDate[k] ?? []) }
     }
 
     private func row(_ r: GoalLogic.LedgerRow) -> some View {
