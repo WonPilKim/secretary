@@ -313,39 +313,125 @@ struct GoalDayPanel: View {
     var onEdit: (Goal) -> Void = { _ in }
     var onDelete: (Goal) -> Void = { _ in }
 
+    @State private var showAdd = false
+    @State private var cancelHabit: Goal?
+
     var body: some View {
         let key: String = GoalLogic.key(day)
+        let todayKey: String = GoalLogic.todayKey()
         let future: Bool = GoalLogic.epochDay(day) > GoalLogic.epochDay(Date())
         let today: Bool = Calendar.current.isDateInToday(day)
-        let shown: [Goal] = focus.map { [$0] } ?? goals
-        let count: Int = shown.filter { g in log(g, key).map { GoalLogic.hasRecord(g, $0) } ?? false }.count
-        let title: String = (today ? "오늘 · " : "") + Fmt.date.string(from: day)
+        let recorded: [Goal] = goals.filter { g in log(g, key).map { GoalLogic.hasRecord(g, $0) } ?? false }
+        let title: String = (today ? "오늘 · " : "") + Fmt.date.string(from: day) + " 기록"
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(title).font(.headline)
                 Spacer()
-                if focus == nil && count > 0 {
-                    Text("목표 " + String(count) + "개 기록").font(.caption.weight(.bold)).foregroundColor(.brand)
-                } else if let f = focus {
+                if let f = focus {
                     Button("상세 페이지 ›") { onOpen(f) }.font(.caption.weight(.bold))
+                } else if !future {
+                    Text(String(recorded.count) + "개").font(.caption.weight(.bold)).foregroundColor(.brand)
                 }
             }
-            if let f = focus, GoalLogic.isLedger(f) {
-                if future {
-                    Text("앞으로 올 날이라 아직 기록할 수 없어요.").font(.subheadline).foregroundColor(.subText)
+            if let f = focus {
+                // 목표 하나: 그 목표의 그날 기록 (저축이면 내역 + 이 날 입금·출금)
+                if GoalLogic.isLedger(f) {
+                    if future {
+                        Text("앞으로 올 날이라 아직 기록할 수 없어요.").font(.subheadline).foregroundColor(.subText)
+                    } else {
+                        ledgerDay(f, key)
+                    }
                 } else {
-                    ledgerDay(f, key)
+                    line(f, key, future: future, todayMode: false).listBox()
                 }
             } else {
-                // 목표 목록과 고른 날의 기록을 한 목록으로
+                // 위: 고른 날에 실제로 기록한 것만
+                if future {
+                    Text("앞으로 올 날이라 아직 기록할 수 없어요.").font(.subheadline).foregroundColor(.subText)
+                } else if recorded.isEmpty {
+                    Text("이 날은 기록이 없어요.").font(.subheadline).foregroundColor(.subText)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(recorded.enumerated()), id: \.element.id) { i, g in
+                            if i > 0 { Divider() }
+                            dayRow(g, key)
+                        }
+                    }
+                    .listBox()
+                }
+                if !future && !today {
+                    Button { showAdd = true } label: {
+                        Text("+ 이 날 기록 추가").font(.subheadline.weight(.heavy)).foregroundColor(.brand)
+                            .frame(maxWidth: .infinity).padding(.vertical, 10)
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Color.cardBorder, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // 아래: 내 목표 전체 (항상 오늘 기준)
+                HStack {
+                    Text("내 목표").font(.headline)
+                    Spacer()
+                    Text(String(goals.count) + "개 · 오늘 기준").font(.caption.weight(.bold)).foregroundColor(.brand)
+                }
+                .padding(.top, 10)
                 VStack(spacing: 0) {
-                    ForEach(Array(shown.enumerated()), id: \.element.id) { i, g in
+                    ForEach(Array(goals.enumerated()), id: \.element.id) { i, g in
                         if i > 0 { Divider() }
-                        line(g, key, future: future)
+                        line(g, todayKey, future: false, todayMode: true)
                     }
                 }
                 .listBox()
             }
+        }
+        .sheet(isPresented: $showAdd) {
+            DayAddSheet(goals: goals, day: day, onRecord: onRecord).environmentObject(model)
+        }
+        .alert("체크 취소", isPresented: Binding(get: { cancelHabit != nil }, set: { if !$0 { cancelHabit = nil } })) {
+            Button("취소하기", role: .destructive) {
+                if let g = cancelHabit { Task { await model.setHabit(g, done: false, date: GoalLogic.key(day)) } }
+                cancelHabit = nil
+            }
+            Button("그대로 두기", role: .cancel) { cancelHabit = nil }
+        } message: {
+            Text(Fmt.date.string(from: day) + " \"" + (cancelHabit?.title ?? "") + "\" 체크를 취소할까요?")
+        }
+    }
+
+    /// 위 칸 한 줄: 그날 기록한 목표 (보기 전용, 누르면 고치기·취소)
+    private func dayRow(_ g: Goal, _ key: String) -> some View {
+        let l: GoalLog? = log(g, key)
+        let c: Color = GoalStyle.color(g, in: goals)
+        return Button {
+            if g.isHabit { cancelHabit = g }
+            else if GoalLogic.isLedger(g) { onOpen(g) }
+            else { onRecord(DayRecordRequest(goal: g, day: day)) }
+        } label: {
+            HStack(spacing: 10) {
+                icon(g)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(g.title).font(.subheadline.weight(.bold)).lineLimit(1)
+                    Text(detail(g, l)).font(.caption).foregroundColor(.subText).lineLimit(1)
+                }
+                Spacer()
+                dayValue(g, l, c)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func dayValue(_ g: Goal, _ l: GoalLog?, _ c: Color) -> some View {
+        if g.isHabit {
+            Text("✓").font(.headline.weight(.heavy)).foregroundColor(c)
+        } else if GoalLogic.isLedger(g) {
+            let sum: Double = (l?.items ?? []).reduce(0) { $0 + $1.amount }
+            Text(GoalLogic.signed(sum, g.unit)).font(.subheadline.weight(.heavy)).foregroundColor(ledgerColor(sum))
+        } else {
+            Text(GoalLogic.amount(l?.value ?? 0, g.unit)).font(.subheadline.weight(.heavy)).foregroundColor(.brand)
         }
     }
 
@@ -388,7 +474,7 @@ struct GoalDayPanel: View {
     }
 
     /// 한 목표 한 줄: 이름 · D-day · ⋯ / 진행 막대 + 요약 / 고른 날의 기록 + 버튼
-    private func line(_ g: Goal, _ key: String, future: Bool) -> some View {
+    private func line(_ g: Goal, _ key: String, future: Bool, todayMode: Bool) -> some View {
         let l: GoalLog? = log(g, key)
         let has: Bool = l.map { GoalLogic.hasRecord(g, $0) } ?? false
         let p: GoalLogic.Progress = GoalLogic.progress(g, model.goalLogs)
@@ -425,9 +511,10 @@ struct GoalDayPanel: View {
             }
             .padding(.leading, 42)
             HStack {
-                Text(future ? "앞으로 올 날이에요" : detail(g, l)).font(.caption).foregroundColor(.subText).lineLimit(1)
+                Text(future ? "앞으로 올 날이에요" : (todayMode ? (has ? "✓ 오늘 기록했어요" : "오늘 아직 안 했어요") : detail(g, l)))
+                    .font(.caption).foregroundColor(todayMode && has ? .brand : .subText).lineLimit(1)
                 Spacer()
-                if !future { trailing(g, l, has: has) }
+                if !future { trailing(g, l, has: has, todayMode: todayMode) }
             }
             .padding(.leading, 42)
         }
@@ -437,20 +524,24 @@ struct GoalDayPanel: View {
     }
 
     @ViewBuilder
-    private func trailing(_ g: Goal, _ l: GoalLog?, has: Bool) -> some View {
-        if g.isHabit {
+    private func trailing(_ g: Goal, _ l: GoalLog?, has: Bool, todayMode: Bool) -> some View {
+        let when: Date = todayMode ? Date() : day
+        if todayMode && !g.isHabit {
+            // 내 목표: 숫자 목표는 오늘 몇 번이든 더 적을 수 있다
+            smallButton("기록", .brand) { onRecord(DayRecordRequest(goal: g, day: when)) }
+        } else if g.isHabit {
             let c: Color = GoalStyle.color(g, in: goals)
             if has {
                 Button {
-                    Task { await model.setHabit(g, done: false, date: GoalLogic.key(day)) }
+                    Task { await model.setHabit(g, done: false, date: GoalLogic.key(when)) }
                 } label: {
                     Text("✓ 했어요").font(.caption.weight(.heavy)).foregroundColor(c)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(g.title + " 했어요, 누르면 취소")
             } else {
-                smallButton("했어요", c) {
-                    Task { await model.setHabit(g, done: true, date: GoalLogic.key(day)) }
+                smallButton(todayMode ? "오늘 했어요" : "했어요", c) {
+                    Task { await model.setHabit(g, done: true, date: GoalLogic.key(when)) }
                 }
             }
         } else if GoalLogic.isLedger(g) {
@@ -524,6 +615,66 @@ struct GoalDayPanel: View {
             .padding(12)
         }
         .listBox()
+    }
+}
+
+/// 지난 날 "+ 이 날 기록 추가": 어느 목표에 적을지 고르기
+struct DayAddSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let goals: [Goal]
+    let day: Date
+    let onRecord: (DayRecordRequest) -> Void
+
+    var body: some View {
+        let key: String = GoalLogic.key(day)
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(goals) { g in
+                        let has: Bool = model.goalLogs.first { $0.goalId == g.id && $0.date == key }
+                            .map { GoalLogic.hasRecord(g, $0) } ?? false
+                        HStack(spacing: 10) {
+                            Text(goalEmoji(g)).font(.system(size: 15)).frame(width: 32, height: 32)
+                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(GoalStyle.color(g, in: goals).opacity(0.22)))
+                            Text(g.title).font(.subheadline.weight(.bold)).lineLimit(1)
+                            Spacer()
+                            if g.isHabit {
+                                if has {
+                                    Text("기록함").font(.caption).foregroundColor(.subText)
+                                } else {
+                                    Button("했어요") {
+                                        Task {
+                                            await model.setHabit(g, done: true, date: key)
+                                            dismiss()
+                                        }
+                                    }
+                                    .buttonStyle(.borderedProminent).tint(GoalStyle.color(g, in: goals))
+                                }
+                            } else {
+                                Button(has ? "기록함 · 더 적기" : "기록") { open(g) }
+                                    .buttonStyle(.bordered).tint(.brand)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("어느 목표에 적을까요?")
+                }
+            }
+            .navigationTitle(Fmt.date.string(from: day) + "에 기록하기")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    /// 숫자 기록은 이 창을 닫고 입력 창을 연다 (창 두 개가 겹치지 않게)
+    private func open(_ g: Goal) {
+        dismiss()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            onRecord(DayRecordRequest(goal: g, day: day))
+        }
     }
 }
 
