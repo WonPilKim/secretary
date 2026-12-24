@@ -514,7 +514,7 @@ struct GoalGuess {
         if habit { parts.append("매일 체크") }
         if let target { parts.append("목표 \(GoalLogic.amount(target, unit ?? ""))") }
         if !habit && target == nil, let unit { parts.append("단위 \(unit)") }
-        if !habit && !cumulative { parts.append("현재 값 방식") }
+        if !habit && !cumulative { parts.append("줄이기·늘리기") }
         if let endDate { parts.append("\(Fmt.year.string(from: endDate)) \(Fmt.date.string(from: endDate))까지") }
         return parts.joined(separator: " · ")
     }

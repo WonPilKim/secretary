@@ -495,7 +495,7 @@ data class GoalGuess(
         if (habit) "매일 체크" else null,
         target?.let { "목표 ${GoalLogic.amount(it, unit.orEmpty())}" },
         if (!habit && target == null && unit != null) "단위 $unit" else null,
-        if (!habit && !cumulative) "현재 값 방식" else null,
+        if (!habit && !cumulative) "줄이기·늘리기" else null,
         endDay?.let { "${it.year}년 ${it.monthValue}월 ${it.dayOfMonth}일까지" },
     ).joinToString(" · ")
 

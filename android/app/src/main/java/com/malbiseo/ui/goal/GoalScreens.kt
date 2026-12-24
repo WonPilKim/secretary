@@ -1257,17 +1257,17 @@ fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
             }
 
             Text("기록 방식", style = MaterialTheme.typography.titleSmall)
-            // 한 번에 고르는 3가지: 모으기·쌓기 / 현재 값 / 매일 체크
+            // 한 번에 고르는 3가지: 모으기·쌓기 / 줄이기·늘리기 / 매일 체크
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = !habit && cumulative, onClick = { askMode("cumulative") }, label = { Text("💰 모으기·쌓기") })
-                FilterChip(selected = !habit && !cumulative, onClick = { askMode("current") }, label = { Text("⚖️ 현재 값") })
+                FilterChip(selected = !habit && !cumulative, onClick = { askMode("current") }, label = { Text("⚖️ 줄이기·늘리기") })
                 FilterChip(selected = habit, onClick = { askMode("habit") }, label = { Text("✅ 매일 체크") })
             }
             Text(
                 when {
                     habit -> "했는지 안 했는지만 매일 체크해요. 며칠째 이어 가는지 세어 드려요."
                     cumulative -> "저축·달리기·독서처럼 넣은 만큼 더해서 목표까지 얼마나 왔는지 보여 줘요."
-                    else -> "체중·체지방률처럼 그날 값을 적으면, 시작 값에서 목표까지 얼마나 왔는지 보여 줘요."
+                    else -> "체중·체지방률처럼 그날 값을 적으면, 목표까지 얼마나 줄이거나 늘렸는지 보여 줘요."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1404,7 +1404,7 @@ fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
         val msg = when (mode) {
             "habit" -> "매일 체크로 바꾸면 지금 적은 목표 값과 단위가 지워져요."
             "cumulative" -> "모으기·쌓기로 바꾸면 지금 적은 목표 값이 지워지고 단위는 원으로 바뀌어요."
-            else -> "현재 값으로 바꾸면 지금 적은 목표 값이 지워지고 단위는 kg로 바뀌어요."
+            else -> "줄이기·늘리기로 바꾸면 지금 적은 목표 값이 지워지고 단위는 kg로 바뀌어요."
         }
         val keep = if (!isNew) "\n지금까지의 기록은 그대로 남아요." else ""
         ConfirmDialog(
