@@ -329,7 +329,7 @@ struct GoalDetailView: View {
                 if let l = toDelete { Text("\(dayLabel(l.date)) 기록을 지울까요?") }
             }
             .sheet(item: $entryRequest) { r in
-                if let g = goal { EntrySheet(goal: g, outgoing: r.outgoing) }
+                if let g = goal { EntrySheet(goal: g, outgoing: r.outgoing, edit: r.edit) }
             }
             .alert("내역 삭제", isPresented: Binding(get: { entryToDelete != nil }, set: { if !$0 { entryToDelete = nil } })) {
                 Button("삭제", role: .destructive) {
@@ -367,7 +367,9 @@ struct GoalDetailView: View {
                     .pickerStyle(.segmented)
                 }
                 if ledger && showLedger {
-                    GoalLedgerList(goal: g, logs: logs) { log, i in entryToDelete = EntryRef(log: log, index: i) }
+                    GoalLedgerList(goal: g, logs: logs,
+                                   onEdit: { log, i in entryRequest = EntryRequest(outgoing: (log.items[safe: i]?.amount ?? 0) < 0, edit: EntryRef(log: log, index: i)) },
+                                   onDelete: { log, i in entryToDelete = EntryRef(log: log, index: i) })
                 } else {
                 // 진행 상황
                 VStack(alignment: .leading, spacing: 8) {
@@ -417,7 +419,13 @@ struct GoalDetailView: View {
                     } else if ledger {
                         GoalLedgerToday(goal: g, today: today,
                                         onIn: { entryRequest = EntryRequest(outgoing: false) },
-                                        onOut: { entryRequest = EntryRequest(outgoing: true) })
+                                        onOut: { entryRequest = EntryRequest(outgoing: true) },
+                                        onEdit: { i in
+                                            if let t = today {
+                                                entryRequest = EntryRequest(outgoing: (t.items[safe: i]?.amount ?? 0) < 0,
+                                                                            edit: EntryRef(log: t, index: i))
+                                            }
+                                        })
                     } else {
                         if let v = today?.value {
                             Text((g.cumulative ? "오늘 지금까지 +" : "오늘 기록: ") + GoalLogic.amount(v, g.unit))
@@ -512,6 +520,7 @@ struct GoalDetailView: View {
 struct EntryRequest: Identifiable {
     let id = UUID()
     let outgoing: Bool
+    var edit: EntryRef? = nil
 }
 
 struct EntryRef {
@@ -568,6 +577,7 @@ struct GoalLedgerToday: View {
     let today: GoalLog?
     let onIn: () -> Void
     let onOut: () -> Void
+    var onEdit: (Int) -> Void = { _ in }
 
     var body: some View {
         let items = today?.items ?? []
@@ -578,13 +588,19 @@ struct GoalLedgerToday: View {
             if let c = GoalLogic.dayCompare(goal, sum) {
                 GoalBadge(text: c, good: !c.contains("부족") && !c.contains("남았"))
             }
-            ForEach(Array(items.enumerated()), id: \.offset) { _, e in
-                HStack {
-                    Text(e.note.isEmpty ? (e.amount >= 0 ? GoalLogic.inLabel(goal.unit) : GoalLogic.outLabel(goal.unit)) : e.note)
-                        .font(.footnote)
-                    Spacer()
-                    Text(GoalLogic.signed(e.amount, goal.unit)).font(.footnote).foregroundColor(ledgerColor(e.amount))
+            ForEach(Array(items.enumerated()), id: \.offset) { i, e in
+                Button { onEdit(i) } label: {
+                    HStack {
+                        Text(e.note.isEmpty ? (e.amount >= 0 ? GoalLogic.inLabel(goal.unit) : GoalLogic.outLabel(goal.unit)) : e.note)
+                            .font(.footnote).foregroundColor(.primary)
+                        Spacer()
+                        Text(GoalLogic.signed(e.amount, goal.unit)).font(.footnote).foregroundColor(ledgerColor(e.amount))
+                        Image(systemName: "pencil").font(.caption2).foregroundColor(.subText)
+                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("내역 수정")
             }
             HStack(spacing: 8) {
                 Button(action: onIn) {
@@ -607,6 +623,7 @@ struct GoalLedgerToday: View {
 struct GoalLedgerList: View {
     let goal: Goal
     let logs: [GoalLog]
+    let onEdit: (GoalLog, Int) -> Void
     let onDelete: (GoalLog, Int) -> Void
 
     var body: some View {
@@ -635,10 +652,19 @@ struct GoalLedgerList: View {
                         ForEach(Array(log.items.enumerated()), id: \.offset) { i, e in
                             Divider()
                             HStack {
-                                Text(e.note.isEmpty ? (e.amount >= 0 ? GoalLogic.inLabel(goal.unit) : GoalLogic.outLabel(goal.unit)) : e.note)
-                                    .font(.subheadline)
-                                Spacer()
-                                Text(GoalLogic.signed(e.amount, goal.unit)).font(.subheadline).foregroundColor(ledgerColor(e.amount))
+                                // 줄을 누르면 고치기 (입금↔출금, 금액, 메모, 날짜)
+                                Button { onEdit(log, i) } label: {
+                                    HStack {
+                                        Text(e.note.isEmpty ? (e.amount >= 0 ? GoalLogic.inLabel(goal.unit) : GoalLogic.outLabel(goal.unit)) : e.note)
+                                            .font(.subheadline).foregroundColor(.primary)
+                                        Spacer()
+                                        Text(GoalLogic.signed(e.amount, goal.unit)).font(.subheadline).foregroundColor(ledgerColor(e.amount))
+                                        Image(systemName: "pencil").font(.footnote).foregroundColor(.subText)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("내역 수정")
                                 Button { onDelete(log, i) } label: {
                                     Image(systemName: "trash").font(.footnote).foregroundColor(.subText)
                                 }
@@ -682,10 +708,19 @@ struct EntrySheet: View {
     @State private var day = Date()
     @State private var saving = false
     @FocusState private var focused: Bool
+    let edit: EntryRef?
 
-    init(goal: Goal, outgoing: Bool) {
+    init(goal: Goal, outgoing: Bool, edit: EntryRef? = nil) {
         self.goal = goal
+        self.edit = edit
         _out = State(initialValue: outgoing)
+        if let edit, let e = edit.log.items[safe: edit.index] {
+            let a = abs(e.amount)
+            let raw = a == a.rounded() ? String(Int64(a)) : String(a)
+            _text = State(initialValue: GoalLogic.formatInput(raw))
+            _note = State(initialValue: e.note)
+            _day = State(initialValue: GoalLogic.date(fromKey: edit.log.date) ?? Date())
+        }
     }
 
     var body: some View {
@@ -729,13 +764,21 @@ struct EntrySheet: View {
                         guard let v, v > 0 else { return }
                         saving = true
                         Task {
-                            let ok = await model.addEntry(goal, date: GoalLogic.key(day), amount: out ? -v : v,
-                                                          note: String(note.prefix(30)))
+                            let amt = out ? -v : v
+                            let n = String(note.prefix(30))
+                            let ok: Bool
+                            if let edit {
+                                ok = await model.updateEntry(goal, log: edit.log, at: edit.index,
+                                                             date: GoalLogic.key(day), amount: amt, note: n)
+                            } else {
+                                ok = await model.addEntry(goal, date: GoalLogic.key(day), amount: amt, note: n) != nil
+                            }
                             saving = false
-                            if ok != nil { dismiss() }
+                            if ok { dismiss() }
                         }
                     } label: {
-                        Text("\(out ? GoalLogic.outLabel(goal.unit) : GoalLogic.inLabel(goal.unit)) 기록하기")
+                        Text(edit != nil ? "\(out ? GoalLogic.outLabel(goal.unit) : GoalLogic.inLabel(goal.unit)) · 수정 완료"
+                                         : "\(out ? GoalLogic.outLabel(goal.unit) : GoalLogic.inLabel(goal.unit)) 기록하기")
                             .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 13)
                             .background((v ?? 0) > 0 ? (out ? ledgerMinus : ledgerPlus) : Color.gray.opacity(0.4))
                             .foregroundColor(.white)
@@ -746,12 +789,12 @@ struct EntrySheet: View {
                 }
                 .padding(20)
             }
-            .navigationTitle(goal.title)
+            .navigationTitle(edit != nil ? "내역 고치기" : goal.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } } }
         }
         .presentationDetents([.large])
-        .onAppear { focused = true }
+        .onAppear { focused = edit == nil }
     }
 
     private func quick(_ label: String, _ add: Double) -> some View {
@@ -1184,4 +1227,8 @@ struct GoalMonthSummary: View {
         .card()
         .contentShape(Rectangle())
     }
+}
+
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }

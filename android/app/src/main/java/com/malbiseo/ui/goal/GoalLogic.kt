@@ -363,6 +363,21 @@ object GoalRecorder {
         return log
     }
 
+    /** 가계부 한 줄 고치기: 입금↔출금, 금액, 메모, 날짜. 날짜가 바뀌면 그날(target)로 옮긴다 */
+    fun updateEntry(
+        context: Context, repo: GoalRepository, goal: Goal, log: GoalLog, index: Int,
+        target: GoalLog?, date: String, amount: Double, note: String,
+    ) {
+        val old = log.items.getOrNull(index) ?: return
+        if (date == log.date) {
+            val entries = log.items.toMutableList().also { it[index] = GoalEntry(amount, note.trim(), old.at) }
+            repo.setLog(log.copy(value = entries.sumOf { it.amount }, entries = entries, note = "", updatedAt = System.currentTimeMillis()))
+        } else {
+            addEntry(context, repo, goal, target, date, amount, note)
+            removeEntry(context, repo, goal, log, index)
+        }
+    }
+
     /** 가계부 한 줄 지우기. 그날 내역이 다 없어지면 그날 기록도 지운다 */
     fun removeEntry(context: Context, repo: GoalRepository, goal: Goal, log: GoalLog, index: Int) {
         val entries = log.items.filterIndexed { i, _ -> i != index }

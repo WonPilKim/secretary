@@ -304,6 +304,29 @@ final class AppModel: ObservableObject {
         return await storeLog(log) ? log : nil
     }
 
+    /// 가계부 한 줄 고치기: 입금↔출금, 금액, 메모, 날짜. 날짜가 바뀌면 그날로 옮긴다
+    @discardableResult
+    func updateEntry(_ g: Goal, log: GoalLog, at index: Int, date: String, amount: Double, note: String) async -> Bool {
+        var entries = log.items
+        guard entries.indices.contains(index) else { return false }
+        let n = note.trimmingCharacters(in: .whitespaces)
+        if date == log.date {
+            entries[index] = GoalEntry(amount: amount, note: n, at: entries[index].at)
+            var l = log
+            l.entries = entries
+            l.value = entries.reduce(0) { $0 + $1.amount }
+            l.note = ""
+            l.updatedAt = Date()
+            return await storeLog(l)
+        }
+        // 다른 날로 옮기기: 새 날짜에 먼저 넣고, 성공하면 원래 날에서 뺀다
+        guard await addEntry(g, date: date, amount: amount, note: n) != nil else { return false }
+        if let cur = goalLogs.first(where: { $0.id == log.id }) {
+            await removeEntry(cur, at: index)
+        }
+        return true
+    }
+
     /// 가계부 한 줄 지우기. 그날 내역이 다 없어지면 그날 기록도 지운다
     func removeEntry(_ log: GoalLog, at index: Int) async {
         var entries = log.items

@@ -197,7 +197,7 @@ inquiries/{id}                  홈페이지 문의·오류 신고
 | 항목 | 값 |
 |---|---|
 | 패키지 | `com.malbiseo` |
-| 버전 | 0.6.1 (버전 코드 16) |
+| 버전 | 0.6.2 (버전 코드 17) |
 | 최소 / 대상 SDK | 26 (Android 8.0) / 36 |
 | UI | Kotlin, Jetpack Compose, Material 3 |
 | 데이터 | Firebase Auth, Firestore SDK (오프라인 저장 자동) |
