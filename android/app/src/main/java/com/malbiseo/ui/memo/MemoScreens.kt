@@ -204,7 +204,7 @@ fun MemoEditScreen(id: Long, onDone: () -> Unit) {
                 Button(onClick = {
                     val t = text.trim()
                     if (t.isEmpty() && kept.isEmpty() && newFiles.isEmpty()) {
-                        error = "내용을 입력하거나 사진·음성을 넣어 주세요."
+                        error = "내용을 입력하거나 사진을 넣어 주세요."
                         return@Button
                     }
                     scope.launch {

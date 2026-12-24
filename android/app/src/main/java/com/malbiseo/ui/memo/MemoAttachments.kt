@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.media.MediaPlayer
-import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
@@ -34,7 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -46,12 +44,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,10 +67,8 @@ import androidx.core.content.FileProvider
 import com.malbiseo.data.MemoAttachment
 import com.malbiseo.data.NewMemoFile
 import com.malbiseo.data.newId
-import com.malbiseo.speech.rememberWithMicPermission
 import com.malbiseo.ui.auth.LocalUserData
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -84,8 +78,6 @@ import java.io.File
 object MemoMedia {
     /** 메모 하나에 첨부 최대 개수 (사진 + 음성) */
     const val MAX_COUNT = 5
-    /** 음성 최대 길이 (초) */
-    const val MAX_AUDIO_SEC = 180
     /** 사진 긴 쪽 최대 픽셀 */
     private const val MAX_SIDE = 1280
     /** 파일 하나 최대 크기 (Firestore 문서 1MB 제한 안쪽) */
@@ -163,53 +155,8 @@ object MemoPlayer {
     }
 }
 
-/** 메모 음성 녹음 (AAC m4a, 모노 16kHz 24kbps — 3분에 약 540KB) */
-private class MemoRecorder(private val context: Context) {
-    private var rec: MediaRecorder? = null
-    val file = File(context.cacheDir, "memo-rec.m4a")
-
-    fun start(onMax: () -> Unit): Boolean = runCatching {
-        file.delete()
-        @Suppress("DEPRECATION")
-        val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
-        r.setAudioSource(MediaRecorder.AudioSource.MIC)
-        r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-        r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-        r.setAudioSamplingRate(16000)
-        r.setAudioChannels(1)
-        r.setAudioEncodingBitRate(24000)
-        r.setMaxDuration(MemoMedia.MAX_AUDIO_SEC * 1000)
-        r.setOnInfoListener { _, what, _ -> if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) onMax() }
-        r.setOutputFile(file.absolutePath)
-        r.prepare()
-        r.start()
-        rec = r
-        true
-    }.getOrElse { release(); false }
-
-    /** 멈추고 파일 내용 (실패하면 null) */
-    fun stop(): ByteArray? {
-        val ok = runCatching { rec?.stop() }.isSuccess
-        release()
-        val data = if (ok && file.exists()) file.readBytes() else null
-        file.delete()
-        return data?.takeIf { it.isNotEmpty() }
-    }
-
-    fun cancel() {
-        runCatching { rec?.stop() }
-        release()
-        file.delete()
-    }
-
-    private fun release() {
-        rec?.release()
-        rec = null
-    }
-}
-
 /**
- * 메모 작성·수정 화면의 첨부 칸: [사진] [카메라] [녹음] + 첨부 목록 (✕ 로 빼기)
+ * 메모 작성·수정 화면의 첨부 칸: [사진] [카메라] + 사진 목록 (✕ 로 빼기)
  * existing: 이미 저장된 첨부, files: 새로 넣은 첨부
  */
 @Composable
@@ -251,59 +198,7 @@ fun MemoAttachEditor(
         if (ok) addPhoto(camUri)
     }
 
-    val recorder = remember { MemoRecorder(context) }
-    var recording by remember { mutableStateOf(false) }
-    var sec by remember { mutableIntStateOf(0) }
-
-    fun stopRec() {
-        if (!recording) return
-        recording = false
-        val d = recorder.stop()
-        when {
-            d == null -> Toast.makeText(context, "녹음을 저장하지 못했어요.", Toast.LENGTH_SHORT).show()
-            d.size > 900_000 -> Toast.makeText(context, "음성이 너무 커서 넣지 못했어요.", Toast.LENGTH_SHORT).show()
-            else -> {
-                holder[0] = holder[0] + NewMemoFile(newId().toString(), "audio", "audio/mp4", d, sec.coerceAtLeast(1))
-                onFilesChange(holder[0])
-            }
-        }
-    }
-    val startRec = rememberWithMicPermission {
-        MemoPlayer.stop()
-        sec = 0
-        recording = recorder.start(onMax = { scope.launch { stopRec() } })
-        if (!recording) Toast.makeText(context, "녹음을 시작하지 못했어요.", Toast.LENGTH_SHORT).show()
-    }
-    LaunchedEffect(recording) {
-        while (recording) {
-            delay(1000)
-            if (recording) sec++
-        }
-    }
-    DisposableEffect(Unit) { onDispose { if (recording) recorder.cancel() } }
-
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (recording) {
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFE5484D)))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "녹음 중 ${MemoMedia.clock(sec)} / ${MemoMedia.clock(MemoMedia.MAX_AUDIO_SEC)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { recording = false; recorder.cancel() }) { Text("취소") }
-                TextButton(onClick = { stopRec() }) {
-                    Icon(Icons.Filled.Stop, contentDescription = null, tint = Color(0xFFE5484D))
-                    Spacer(Modifier.width(4.dp))
-                    Text("멈추기", color = Color(0xFFE5484D))
-                }
-            }
-        } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 AssistChip(
                     onClick = { pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -320,16 +215,9 @@ fun MemoAttachEditor(
                     label = { Text("카메라") },
                     leadingIcon = { Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 )
-                AssistChip(
-                    onClick = { startRec() },
-                    enabled = left > 0,
-                    label = { Text("녹음") },
-                    leadingIcon = { Icon(Icons.Filled.Mic, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                )
                 Spacer(Modifier.weight(1f))
                 Text("$total/${MemoMedia.MAX_COUNT}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        }
 
         if (total > 0) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -354,7 +242,7 @@ fun MemoAttachEditor(
             }
         }
         Text(
-            "사진·음성은 메모 하나에 ${MemoMedia.MAX_COUNT}개까지, 음성은 3분까지 넣을 수 있어요.",
+            "사진은 메모 하나에 ${MemoMedia.MAX_COUNT}장까지 넣을 수 있어요.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

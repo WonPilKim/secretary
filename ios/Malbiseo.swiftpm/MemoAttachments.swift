@@ -7,8 +7,6 @@ import PhotosUI
 enum MemoMedia {
     /// 메모 하나에 첨부 최대 개수 (사진 + 음성)
     static let maxCount = 5
-    /// 음성 최대 길이 (초)
-    static let maxAudioSec = 180
     /// 사진 긴 쪽 최대 픽셀
     static let maxSide: CGFloat = 1280
     /// 파일 하나 최대 크기 (Firestore 문서 1MB 제한 안쪽)
@@ -54,94 +52,6 @@ enum MemoFileCache {
     static func save(_ data: Data, id: String) { try? data.write(to: url(id), options: .atomic) }
     static func remove(_ id: String) { try? FileManager.default.removeItem(at: url(id)) }
     static func clearAll() { try? FileManager.default.removeItem(at: dir) }
-}
-
-/// 메모 음성 녹음 (AAC m4a, 모노 16kHz 24kbps — 3분에 약 540KB)
-@MainActor
-final class MemoRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
-    @Published private(set) var recording = false
-    @Published private(set) var seconds = 0
-    @Published var errorMessage: String?
-    /// 녹음이 끝나면 (파일, 길이)
-    var onFinish: (Data, Int) -> Void = { _, _ in }
-
-    private var recorder: AVAudioRecorder?
-    private var timer: Timer?
-    private var fileURL: URL { FileManager.default.temporaryDirectory.appendingPathComponent("memo-rec.m4a") }
-
-    func start() async {
-        errorMessage = nil
-        let ok: Bool = await withCheckedContinuation { c in
-            AVAudioSession.sharedInstance().requestRecordPermission { c.resume(returning: $0) }
-        }
-        guard ok else {
-            errorMessage = "설정 > 말비서에서 마이크를 허용해 주세요."
-            return
-        }
-        do {
-            let audio = AVAudioSession.sharedInstance()
-            try audio.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
-            try audio.setActive(true)
-            try? FileManager.default.removeItem(at: fileURL)
-            let settings: [String: Any] = [
-                AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
-                AVSampleRateKey: 16000,
-                AVNumberOfChannelsKey: 1,
-                AVEncoderBitRateKey: 24000,
-            ]
-            let r = try AVAudioRecorder(url: fileURL, settings: settings)
-            r.delegate = self
-            guard r.record(forDuration: TimeInterval(MemoMedia.maxAudioSec)) else {
-                errorMessage = "녹음을 시작하지 못했어요."
-                return
-            }
-            recorder = r
-            seconds = 0
-            recording = true
-            timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self, let r = self.recorder else { return }
-                    self.seconds = Int(r.currentTime)
-                }
-            }
-        } catch {
-            errorMessage = "녹음을 시작하지 못했어요."
-        }
-    }
-
-    func stop() {
-        recorder?.stop()
-    }
-
-    func cancel() {
-        recorder?.delegate = nil
-        recorder?.stop()
-        cleanup()
-        try? FileManager.default.removeItem(at: fileURL)
-    }
-
-    nonisolated func audioRecorderDidFinishRecording(_ r: AVAudioRecorder, successfully flag: Bool) {
-        Task { @MainActor in self.finish(ok: flag) }
-    }
-
-    private func finish(ok: Bool) {
-        let sec: Int = max(1, seconds)
-        cleanup()
-        guard ok, let d = try? Data(contentsOf: fileURL), !d.isEmpty else {
-            errorMessage = "녹음을 저장하지 못했어요."
-            return
-        }
-        try? FileManager.default.removeItem(at: fileURL)
-        onFinish(d, sec)
-    }
-
-    private func cleanup() {
-        timer?.invalidate()
-        timer = nil
-        recorder = nil
-        recording = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-    }
 }
 
 /// 음성 첨부 재생 (한 번에 하나, 화면에서만 부른다)
@@ -207,10 +117,9 @@ struct CameraPicker: UIViewControllerRepresentable {
     }
 }
 
-/// 새 메모 화면의 첨부 칸: [사진] [카메라] [녹음] + 고른 첨부
+/// 새 메모 화면의 첨부 칸: [사진] [카메라] + 고른 사진
 struct MemoAttachEditor: View {
     @Binding var files: [NewMemoFile]
-    @StateObject private var rec = MemoRecorder()
     @State private var picks: [PhotosPickerItem] = []
     @State private var showCamera = false
     @State private var note: String?
@@ -219,24 +128,6 @@ struct MemoAttachEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if rec.recording {
-                HStack(spacing: 10) {
-                    Circle().fill(Color.red).frame(width: 10, height: 10)
-                    Text("녹음 중 " + MemoMedia.clock(rec.seconds) + " / " + MemoMedia.clock(MemoMedia.maxAudioSec))
-                        .font(.subheadline.weight(.semibold)).monospacedDigit()
-                    Spacer()
-                    Button("취소") { rec.cancel() }.foregroundColor(.subText)
-                    Button { rec.stop() } label: {
-                        Label("멈추기", systemImage: "stop.fill").font(.subheadline.weight(.bold))
-                            .padding(.horizontal, 12).padding(.vertical, 8)
-                            .background(Color.red.opacity(0.15)).foregroundColor(.red)
-                            .clipShape(Capsule())
-                    }
-                }
-                .padding(12)
-                .background(Color.cardBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            } else {
                 HStack(spacing: 8) {
                     PhotosPicker(selection: $picks, maxSelectionCount: max(1, left), matching: .images) {
                         chip("사진", "photo.on.rectangle")
@@ -246,13 +137,10 @@ struct MemoAttachEditor: View {
                         Button { showCamera = true } label: { chip("카메라", "camera") }
                             .disabled(left <= 0)
                     }
-                    Button { Task { await rec.start() } } label: { chip("녹음", "mic") }
-                        .disabled(left <= 0)
                     Spacer()
                     Text(String(files.count) + "/" + String(MemoMedia.maxCount))
                         .font(.caption).foregroundColor(.subText)
                 }
-            }
 
             if !files.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -275,20 +163,12 @@ struct MemoAttachEditor: View {
                 }
             }
 
-            if let n = note ?? rec.errorMessage {
+            if let n = note {
                 Text(n).font(.footnote).foregroundColor(.subText)
             }
-            Text("사진·음성은 메모 하나에 " + String(MemoMedia.maxCount) + "개까지, 음성은 3분까지 넣을 수 있어요.")
+            Text("사진은 메모 하나에 " + String(MemoMedia.maxCount) + "장까지 넣을 수 있어요.")
                 .font(.footnote).foregroundColor(.subText)
         }
-        .onAppear {
-            rec.onFinish = { data, sec in
-                guard files.count < MemoMedia.maxCount else { return }
-                if data.count > 900_000 { note = "음성이 너무 커서 넣지 못했어요."; return }
-                files.append(NewMemoFile(id: FirebaseREST.newId(), type: "audio", mime: "audio/mp4", data: data, sec: sec))
-            }
-        }
-        .onDisappear { if rec.recording { rec.cancel() } }
         .onChange(of: picks) { items in
             guard !items.isEmpty else { return }
             Task {

@@ -19,7 +19,7 @@ let package = Package(
             bundleIdentifier: "com.malbiseo.app",
             teamIdentifier: "87N6H65VPW",
             displayVersion: "1.1.1",
-            bundleVersion: "28",
+            bundleVersion: "29",
             appIcon: .asset("AppIcon"),
             accentColor: .presetColor(.indigo),
             supportedDeviceFamilies: [
@@ -29,7 +29,7 @@ let package = Package(
                 .portrait
             ],
             capabilities: [
-                .microphone(purposeString: "회의 내용을 받아 적고, 비서에게 말로 부탁하거나 메모에 음성을 녹음할 때 마이크를 사용합니다."),
+                .microphone(purposeString: "회의 내용을 받아 적고, 비서에게 말로 부탁할 때 마이크를 사용합니다."),
                 .speechRecognition(purposeString: "말한 내용을 글자로 바꾸기 위해 음성 인식을 사용합니다."),
                 .camera(purposeString: "메모에 사진을 찍어 첨부할 때 카메라를 사용합니다.")
             ]
