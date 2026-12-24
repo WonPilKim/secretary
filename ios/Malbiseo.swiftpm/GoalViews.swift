@@ -1210,7 +1210,7 @@ struct GoalEditView: View {
                             Text("단위")
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 6) {
-                                    ForEach(Self.unitPresets, id: \.self) { u in
+                                    ForEach(cumulative ? GoalLogic.cumulativeUnits : GoalLogic.currentUnits, id: \.self) { u in
                                         Button(u) { pickUnit(u) }
                                             .buttonStyle(.bordered)
                                             .tint(!customUnit && unit == u ? Color.brand : Color.gray)
@@ -1234,7 +1234,7 @@ struct GoalEditView: View {
                         if !cumulative {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(GoalLogic.startLabel(unit))
-                                AmountInput(placeholder: "예: 75", text: $startText, unit: unit, trailing: false)
+                                AmountInput(placeholder: GoalLogic.startPlaceholder(unit), text: $startText, unit: unit, trailing: false)
                                     .textFieldStyle(.roundedBorder)
                             }
                         }
@@ -1338,7 +1338,7 @@ struct GoalEditView: View {
             .tint(.brand)
     }
 
-    static let unitPresets = ["원", "kg", "km", "쪽", "회"]
+    static let unitPresets = GoalLogic.cumulativeUnits + GoalLogic.currentUnits
 
     private func askMode(_ mode: String) {
         let same: Bool
@@ -1366,10 +1366,12 @@ struct GoalEditView: View {
         }
         targetText = ""
         startText = ""
-        if mode == "habit" || mode == "number" {
-            unit = "원"
-            customUnit = false
+        if mode == "habit" || mode == "number" || mode == "cumulative" {
+            if !customUnit || mode != "cumulative" { unit = "원" }
+            customUnit = customUnit && mode == "cumulative"
         }
+        // 현재 값(체중 등)에는 원이 맞지 않는다: kg로 시작
+        if mode == "current" && !customUnit && !GoalLogic.currentUnits.contains(unit) { unit = "kg" }
         error = nil
     }
 
@@ -1421,6 +1423,7 @@ struct GoalEditView: View {
             if let u = guess.unit { unit = u }
             cumulative = guess.cumulative
             if let u = guess.unit { customUnit = !Self.unitPresets.contains(u) }
+            if !cumulative && !customUnit && !GoalLogic.currentUnits.contains(unit) { unit = "kg" }
             if let t = guess.target { targetText = GoalLogic.formatInput(GoalLogic.plain(t)) }
         }
         if let e = guess.endDate {

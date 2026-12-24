@@ -289,8 +289,9 @@ object GoalLogic {
 
     /** 목표 칸 제목: 원이면 "얼마를 모으시겠어요?", kg면 "목표 체중을 입력하세요" */
     fun targetLabel(unit: String, cumulative: Boolean): String = when {
-        !cumulative && unit == "kg" -> "목표 체중을 입력하세요"
-        !cumulative -> "목표 값을 입력하세요"
+        !cumulative && unit == "kg" -> "목표 체중은 몇 kg인가요?"
+        !cumulative && unit.isEmpty() -> "목표는 얼마인가요?"
+        !cumulative -> "목표는 몇 ${unit}인가요?"
         unit == "원" -> "얼마를 모으시겠어요?"
         unit == "km" -> "모두 몇 km를 달리시겠어요?"
         unit == "쪽" -> "모두 몇 쪽을 읽으시겠어요?"
@@ -298,10 +299,33 @@ object GoalLogic {
         else -> "목표를 숫자로 입력하세요"
     }
 
-    fun startLabel(unit: String): String = if (unit == "kg") "지금 체중을 입력하세요" else "지금 값을 입력하세요"
+    /** 현재 값 방식: 쌓아가기처럼 단위마다 묻는 말을 다르게 (원은 쓰지 않는다) */
+    val cumulativeUnits = listOf("원", "km", "쪽", "회")
+    val currentUnits = listOf("kg", "%", "cm", "점")
+
+    fun startLabel(unit: String): String = when (unit) {
+        "kg" -> "지금 체중은 몇 kg인가요?"
+        "%" -> "지금 몇 %인가요? (예: 체지방률)"
+        "cm" -> "지금 몇 cm인가요? (예: 허리둘레)"
+        "점" -> "지금 몇 점인가요?"
+        "" -> "지금은 얼마인가요?"
+        else -> "지금 몇 ${unit}인가요?"
+    }
+
+    fun startPlaceholder(unit: String): String = when (unit) {
+        "kg" -> "예: 75"
+        "%" -> "예: 28"
+        "cm" -> "예: 85"
+        "점" -> "예: 70"
+        else -> "예: 10"
+    }
 
     fun targetPlaceholder(unit: String, cumulative: Boolean): String = when {
         !cumulative && unit == "kg" -> "예: 65"
+        !cumulative && unit == "%" -> "예: 20"
+        !cumulative && unit == "cm" -> "예: 78"
+        !cumulative && unit == "점" -> "예: 90"
+        !cumulative -> "예: 20"
         unit == "원" -> "예: 100,000,000"
         unit == "쪽" -> "예: 3,000"
         else -> "예: 100"
@@ -311,13 +335,15 @@ object GoalLogic {
     fun changeHint(start: Double?, target: Double?, unit: String): String? {
         if (start == null || target == null || start == target) return null
         val diff = amount(kotlin.math.abs(target - start), unit)
-        return if (target < start) "$diff 감량 목표예요" else "$diff 증량 목표예요"
+        if (unit == "kg") return if (target < start) "$diff 감량 목표예요" else "$diff 증량 목표예요"
+        return if (target < start) "$diff 줄이는 목표예요" else "$diff 늘리는 목표예요"
     }
 
     /** 오늘 기록 칸 제목 */
     fun todayLabel(g: Goal): String = when {
         g.unit == "kg" && !g.cumulative -> "오늘 체중은 얼마예요?"
-        !g.cumulative -> "오늘 값을 입력하세요"
+        !g.cumulative && g.unit.isEmpty() -> "오늘은 얼마인가요?"
+        !g.cumulative -> "오늘은 몇 ${g.unit}인가요?"
         g.unit == "원" -> "오늘 얼마를 모으셨어요?"
         g.unit == "km" -> "오늘 몇 km 달리셨어요?"
         g.unit == "쪽" -> "오늘 몇 쪽 읽으셨어요?"

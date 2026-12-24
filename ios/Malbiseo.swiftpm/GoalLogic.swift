@@ -273,7 +273,7 @@ enum GoalLogic {
 
     /// 목표 칸 제목: 원이면 "얼마를 모으시겠어요?", kg면 "목표 체중을 입력하세요"
     static func targetLabel(_ unit: String, cumulative: Bool) -> String {
-        if !cumulative { return unit == "kg" ? "목표 체중을 입력하세요" : "목표 값을 입력하세요" }
+        if !cumulative { return currentTarget(unit) }
         switch unit {
         case "원": return "얼마를 모으시겠어요?"
         case "km": return "모두 몇 km를 달리시겠어요?"
@@ -283,10 +283,49 @@ enum GoalLogic {
         }
     }
 
-    static func startLabel(_ unit: String) -> String { unit == "kg" ? "지금 체중을 입력하세요" : "지금 값을 입력하세요" }
+    /// 현재 값 방식: 쌓아가기처럼 단위마다 묻는 말을 다르게 (원은 쓰지 않는다)
+    static let cumulativeUnits = ["원", "km", "쪽", "회"]
+    static let currentUnits = ["kg", "%", "cm", "점"]
+
+    static func startLabel(_ unit: String) -> String {
+        switch unit {
+        case "kg": return "지금 체중은 몇 kg인가요?"
+        case "%": return "지금 몇 %인가요? (예: 체지방률)"
+        case "cm": return "지금 몇 cm인가요? (예: 허리둘레)"
+        case "점": return "지금 몇 점인가요?"
+        case "": return "지금은 얼마인가요?"
+        default: return "지금 몇 \(unit)인가요?"
+        }
+    }
+
+    static func currentTarget(_ unit: String) -> String {
+        switch unit {
+        case "kg": return "목표 체중은 몇 kg인가요?"
+        case "": return "목표는 얼마인가요?"
+        default: return "목표는 몇 \(unit)인가요?"
+        }
+    }
+
+    static func startPlaceholder(_ unit: String) -> String {
+        switch unit {
+        case "kg": return "예: 75"
+        case "%": return "예: 28"
+        case "cm": return "예: 85"
+        case "점": return "예: 70"
+        default: return "예: 10"
+        }
+    }
 
     static func targetPlaceholder(_ unit: String, cumulative: Bool) -> String {
-        if !cumulative && unit == "kg" { return "예: 65" }
+        if !cumulative {
+            switch unit {
+            case "kg": return "예: 65"
+            case "%": return "예: 20"
+            case "cm": return "예: 78"
+            case "점": return "예: 90"
+            default: return "예: 20"
+            }
+        }
         switch unit {
         case "원": return "예: 100,000,000"
         case "쪽": return "예: 3,000"
@@ -298,12 +337,16 @@ enum GoalLogic {
     static func changeHint(start: Double?, target: Double?, unit: String) -> String? {
         guard let start, let target, start != target else { return nil }
         let diff = amount(abs(target - start), unit)
-        return target < start ? "\(diff) 감량 목표예요" : "\(diff) 증량 목표예요"
+        if unit == "kg" { return target < start ? "\(diff) 감량 목표예요" : "\(diff) 증량 목표예요" }
+        return target < start ? "\(diff) 줄이는 목표예요" : "\(diff) 늘리는 목표예요"
     }
 
     /// 오늘 기록 칸 제목
     static func todayLabel(_ g: Goal) -> String {
-        if !g.cumulative { return g.unit == "kg" ? "오늘 체중은 얼마예요?" : "오늘 값을 입력하세요" }
+        if !g.cumulative {
+            if g.unit == "kg" { return "오늘 체중은 얼마예요?" }
+            return g.unit.isEmpty ? "오늘은 얼마인가요?" : "오늘은 몇 \(g.unit)인가요?"
+        }
         switch g.unit {
         case "원": return "오늘 얼마를 모으셨어요?"
         case "km": return "오늘 몇 km 달리셨어요?"

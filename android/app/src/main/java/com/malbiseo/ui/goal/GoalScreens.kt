@@ -1167,10 +1167,12 @@ fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
         }
         targetText = ""
         startText = ""
-        if (mode == "habit" || mode == "number") {
-            unit = "원"
-            customUnit = false
+        if (mode == "habit" || mode == "number" || mode == "cumulative") {
+            if (!customUnit || mode != "cumulative") unit = "원"
+            customUnit = customUnit && mode == "cumulative"
         }
+        // 현재 값(체중 등)에는 원이 맞지 않는다: kg로 시작
+        if (mode == "current" && !customUnit && unit !in GoalLogic.currentUnits) unit = "kg"
         error = null
     }
 
@@ -1215,6 +1217,7 @@ fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
             guess.unit?.let { unit = it }
             cumulative = guess.cumulative
             guess.unit?.let { customUnit = it !in UNIT_PRESETS }
+            if (!cumulative && !customUnit && unit !in GoalLogic.currentUnits) unit = "kg"
             guess.target?.let { targetText = GoalLogic.formatInput(plain(it)) }
         }
         guess.endDay?.let { endDay = it.toEpochDay() }
@@ -1292,7 +1295,7 @@ fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
                 )
                 Text("단위", style = MaterialTheme.typography.titleSmall)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    UNIT_PRESETS.forEach { u ->
+                    (if (cumulative) GoalLogic.cumulativeUnits else GoalLogic.currentUnits).forEach { u ->
                         FilterChip(
                             selected = !customUnit && unit == u,
                             onClick = {
@@ -1325,7 +1328,7 @@ fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
                         onText = { startText = it; error = null },
                         label = GoalLogic.startLabel(unit),
                         unit = unit,
-                        placeholder = "예: 75",
+                        placeholder = GoalLogic.startPlaceholder(unit),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -1458,7 +1461,7 @@ fun GoalEditScreen(id: Long, onDone: () -> Unit, onDeleted: () -> Unit) {
     }
 }
 
-private val UNIT_PRESETS = listOf("원", "kg", "km", "쪽", "회")
+private val UNIT_PRESETS = GoalLogic.cumulativeUnits + GoalLogic.currentUnits
 
 /** 1.0E8 대신 "100000000", 72.5 는 그대로 */
 private fun plain(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
