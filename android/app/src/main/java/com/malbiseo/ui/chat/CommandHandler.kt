@@ -595,7 +595,7 @@ class CommandHandler(private val data: UserData, context: Context) {
         private val DONE_WORD = Regex("(했어|했다|했음|했습니다|했어요|완료|성공|지켰|끝냈|끝났|달성|체크|했지|함$|다녀왔|갔다\\s*왔)")
         private val NOT_DONE = Regex("(안\\s*했|못\\s*했|실패|안\\s*지켰|못\\s*지켰)")
         private val MONEY_WORD = Regex("(저축|저금|모았|모음|모아|입금|넣었|적금|벌었|아꼈)")
-        private val WITHDRAW_WORD = Regex("(뺐|뺌|빼서|빼 ?썼|출금|인출|꺼냈|꺼내|찾아 ?썼)")
+        private val WITHDRAW_WORD = Regex("(뺐|뺌|빼서|빼 ?썼|출금|인출|꺼냈|꺼내|찾아 ?썼|지출|썼|쓴|사용했|결제|샀|냈|나갔|소비)")
         /** "병원비로 3만 원 뺐어" 에서 "병원비" */
         private val ENTRY_NOTE = Regex("^\\s*(?:오늘\\s*)?([^\\d\\s]{1,15}?)(?:으로|로)\\s+\\d")
         private val WEIGHT_WORD = Regex("(kg|키로|킬로|체중|몸무게)", RegexOption.IGNORE_CASE)

@@ -21,7 +21,7 @@ let package = Package(
             bundleIdentifier: "com.malbiseo.app",
             teamIdentifier: "87N6H65VPW",
             displayVersion: "1.1.1",
-            bundleVersion: "31",
+            bundleVersion: "32",
             appIcon: .asset("AppIcon"),
             accentColor: .presetColor(.indigo),
             supportedDeviceFamilies: [

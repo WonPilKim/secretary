@@ -529,7 +529,7 @@ struct AssistantView: View {
     private static let notDone = "(안\\s*했|못\\s*했|실패|안\\s*지켰|못\\s*지켰)"
     private static let moneyWord = "(저축|저금|모았|모음|모아|입금|넣었|적금|벌었|아꼈)"
     private static let weightWord = "(kg|키로|킬로|체중|몸무게)"
-    private static let withdrawWord = "(뺐|뺌|빼서|빼 ?썼|출금|인출|꺼냈|꺼내|찾아 ?썼)"
+    private static let withdrawWord = "(뺐|뺌|빼서|빼 ?썼|출금|인출|꺼냈|꺼내|찾아 ?썼|지출|썼|쓴|사용했|결제|샀|냈|나갔|소비)"
 
     /// "병원비로 3만 원 뺐어" 에서 "병원비"
     private static func entryNote(_ cmd: String) -> String {
