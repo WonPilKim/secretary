@@ -20,6 +20,8 @@ data class Memo(
     val updatedAt: Long? = null,
     /** 사진·음성 첨부 목록 (파일은 users/{uid}/memoFiles/{id} 에 따로 저장) */
     val attachments: List<MemoAttachment> = emptyList(),
+    /** 메모 알림 시각 (밀리초). null 이면 알림 없음. 한 번만 울린다 */
+    val remindAt: Long? = null,
 )
 
 /** 메모 첨부. type 은 "photo" 또는 "audio", sec 는 음성 길이(초) */

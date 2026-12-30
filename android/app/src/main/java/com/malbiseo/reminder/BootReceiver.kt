@@ -29,6 +29,8 @@ class BootReceiver : BroadcastReceiver() {
                         val logged = data.goals.getLog(g.id, GoalLogic.today())?.let { it.done || it.value != null } ?: false
                         GoalReminder.schedule(context, g, logged)
                     }
+                    // 메모 알림도 다시 예약
+                    MemoReminder.rescheduleAll(context, data.memos.list())
                 }
             } catch (e: Exception) {
                 Log.w("BootReceiver", "알림 재예약 실패", e)

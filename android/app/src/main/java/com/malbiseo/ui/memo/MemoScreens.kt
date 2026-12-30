@@ -72,6 +72,9 @@ fun MemoListScreen(onOpen: (Long) -> Unit) {
     val memos by remember(q) { dao.search(q.trim()) }.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     var toDelete by remember { mutableStateOf<Memo?>(null) }
+    val context = LocalContext.current
+    val now = System.currentTimeMillis()
+    val upcoming = memos.filter { (it.remindAt ?: 0) > now }.sortedBy { it.remindAt }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -104,6 +107,9 @@ fun MemoListScreen(onOpen: (Long) -> Unit) {
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (upcoming.isNotEmpty() && q.isBlank()) {
+                        item(key = "upcoming") { UpcomingMemoReminders(upcoming, onOpen) }
+                    }
                     items(memos, key = { it.id }) { m ->
                         AppCard(onClick = { onOpen(m.id) }, modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -114,6 +120,10 @@ fun MemoListScreen(onOpen: (Long) -> Unit) {
                                     if (m.attachments.isNotEmpty()) {
                                         Spacer(Modifier.height(8.dp))
                                         MemoAttachRow(m.attachments)
+                                    }
+                                    m.remindAt?.let {
+                                        Spacer(Modifier.height(8.dp))
+                                        MemoBell(it)
                                     }
                                     Spacer(Modifier.height(4.dp))
                                     Text(
@@ -144,7 +154,11 @@ fun MemoListScreen(onOpen: (Long) -> Unit) {
         ConfirmDialog(
             title = "메모 삭제",
             text = "정말 삭제할까요?",
-            onConfirm = { scope.launch { dao.delete(m) }; toDelete = null },
+            onConfirm = {
+                com.malbiseo.reminder.MemoReminder.cancel(context, m.id)
+                scope.launch { dao.delete(m) }
+                toDelete = null
+            },
             onDismiss = { toDelete = null },
         )
     }
@@ -161,6 +175,7 @@ fun MemoEditScreen(id: Long, onDone: () -> Unit) {
     var kept by remember { mutableStateOf<List<MemoAttachment>>(emptyList()) }
     var removed by remember { mutableStateOf<List<String>>(emptyList()) }
     var newFiles by remember { mutableStateOf<List<NewMemoFile>>(emptyList()) }
+    var remindAt by rememberSaveable { mutableStateOf<Long?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -169,7 +184,7 @@ fun MemoEditScreen(id: Long, onDone: () -> Unit) {
             val m = dao.get(id)
             original = m
             if (m != null) kept = m.attachments
-            if (!loaded && m != null) text = m.text
+            if (!loaded && m != null) { text = m.text; remindAt = m.remindAt }
         }
         loaded = true
     }
@@ -207,11 +222,22 @@ fun MemoEditScreen(id: Long, onDone: () -> Unit) {
                         error = "내용을 입력하거나 사진을 넣어 주세요."
                         return@Button
                     }
+                    val r = remindAt
+                    if (r != null && r <= System.currentTimeMillis() && r != original?.remindAt) {
+                        error = "알림 시간이 이미 지났어요. 시간을 다시 골라 주세요."
+                        return@Button
+                    }
                     scope.launch {
                         val o = original
                         newFiles.forEach { MemoFileCache.save(context, it.id, it.data) }
-                        if (o == null) dao.insert(Memo(text = t), newFiles)
-                        else dao.update(o.copy(text = t, updatedAt = System.currentTimeMillis(), attachments = kept), newFiles, removed)
+                        val saved = if (o == null) {
+                            val memo = Memo(text = t, remindAt = r)
+                            memo.copy(id = dao.insert(memo, newFiles))
+                        } else {
+                            o.copy(text = t, updatedAt = System.currentTimeMillis(), attachments = kept, remindAt = r)
+                                .also { dao.update(it, newFiles, removed) }
+                        }
+                        com.malbiseo.reminder.MemoReminder.schedule(context, saved)
                         removed.forEach { MemoFileCache.file(context, it).delete() }
                         onDone()
                     }
@@ -224,6 +250,8 @@ fun MemoEditScreen(id: Long, onDone: () -> Unit) {
                 files = newFiles,
                 onFilesChange = { newFiles = it; error = null },
             )
+            Spacer(Modifier.height(16.dp))
+            MemoRemindEditor(remindAt) { remindAt = it; error = null }
             Spacer(Modifier.height(24.dp))
         }
     }

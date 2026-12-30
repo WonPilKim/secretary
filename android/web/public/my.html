@@ -40,6 +40,13 @@ main.wide{max-width:1080px;padding-left:20px;padding-right:20px}
 .memo{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
 .memo .txt{white-space:pre-wrap;flex:1}
 .memo .foot{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--muted)}
+.bell{align-self:flex-start;font-size:12px;font-weight:700;padding:4px 9px;border-radius:999px;background:color-mix(in srgb,var(--accent) 10%,var(--card));color:var(--accent)}
+.bell.done{background:var(--line);color:var(--muted)}
+.upnext{grid-column:1/-1;background:color-mix(in srgb,var(--accent) 10%,var(--card));border-radius:14px;padding:12px 14px}
+.upnext b{display:block;color:var(--accent);margin-bottom:6px}
+.upnext div{display:flex;justify-content:space-between;gap:10px;background:var(--card);border-radius:10px;padding:8px 11px;margin-top:6px;font-size:14px}
+.upnext div span:first-child{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.upnext div span:last-child{color:var(--accent);font-weight:700;font-size:13px;white-space:nowrap}
 .atts{display:flex;flex-wrap:wrap;gap:8px}
 .att-photo{width:84px;height:84px;border-radius:12px;border:0;padding:0;overflow:hidden;cursor:zoom-in;background:rgba(99,102,241,.08);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px}
 .att-photo img{width:100%;height:100%;object-fit:cover;display:block}
@@ -387,13 +394,32 @@ main.wide{max-width:1080px;padding-left:20px;padding-right:20px}
     return row;
   }
 
+  // 메모 알림 시각: "오늘 오후 6:00", "내일 오전 7:00", "12월 31일 (목) 오전 7:00"
+  function remindLabel(ms){
+    var d=new Date(ms), t=new Date(); t.setHours(0,0,0,0);
+    var diff=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-t)/864e5);
+    var day=diff===0?'오늘':diff===1?'내일':diff===-1?'어제':(d.getMonth()+1)+'월 '+d.getDate()+'일 ('+'일월화수목금토'[d.getDay()]+')';
+    return day+' '+new Intl.DateTimeFormat('ko-KR',{hour:'numeric',minute:'2-digit'}).format(d);
+  }
   function renderMemos(){
     var box=$('pMemos'); clear(box);
     var items=data.memos.filter(function(m){return match(m.text);});
     if(!items.length){ box.appendChild(el('div','empty',data.memos.length?'검색 결과가 없어요.':'아직 메모가 없어요.')); return; }
+    // 다가오는 알림 묶음 (알림은 앱에서 울려요)
+    var now=Date.now();
+    var up=data.memos.filter(function(m){return m.remindAt>now;}).sort(function(a,b){return a.remindAt-b.remindAt;});
+    if(up.length&&!$('q').value.trim()){
+      var g=el('div','upnext'); g.appendChild(el('b',null,'🔔 다가오는 알림 '+up.length+'개'));
+      up.slice(0,5).forEach(function(m){
+        var r=el('div'); r.appendChild(el('span',null,(String(m.text||'').trim().split('\n')[0])||'사진 메모'));
+        r.appendChild(el('span',null,remindLabel(m.remindAt))); g.appendChild(r);
+      });
+      box.appendChild(g);
+    }
     items.forEach(function(m){
       var c=el('div','memo'); if(m.text) c.appendChild(el('div','txt',m.text));
       if(m.attachments&&m.attachments.length) c.appendChild(attRow(m.attachments));
+      if(m.remindAt>0) c.appendChild(el('span','bell'+(m.remindAt<=now?' done':''),(m.remindAt<=now?'✓ 알림 완료 · ':'🔔 ')+remindLabel(m.remindAt)));
       var f=el('div','foot'); f.appendChild(el('span',null,fShort.format(m.updatedAt||m.createdAt)));
       var b=el('button','btn','복사'); b.type='button'; b.style.padding='4px 10px'; b.onclick=function(){copy(m.text,b);};
       f.appendChild(b); c.appendChild(f); box.appendChild(c);

@@ -230,6 +230,7 @@ fun SettingsScreen() {
                         data.schedules.upcoming(System.currentTimeMillis())
                             .forEach { ReminderScheduler.cancel(context, it.id) }
                     }
+                    runCatching { data.memos.list().forEach { com.malbiseo.reminder.MemoReminder.cancel(context, it.id) } }
                     context.app().chatLog.clear()
                     com.malbiseo.ui.memo.MemoFileCache.clear(context)
                     context.app().auth.logout()
@@ -270,8 +271,11 @@ fun SettingsScreen() {
                                 // 계정이 지워지기 전에 이 폰에 예약된 알림부터 정리
                                 val upcoming = runCatching { data.schedules.upcoming(System.currentTimeMillis()) }
                                     .getOrDefault(emptyList())
+                                val memoIds = runCatching { data.memos.list().filter { it.remindAt != null }.map { it.id } }
+                                    .getOrDefault(emptyList())
                                 context.app().auth.deleteAccount(deletePassword)
                                 upcoming.forEach { ReminderScheduler.cancel(context, it.id) }
+                                memoIds.forEach { com.malbiseo.reminder.MemoReminder.cancel(context, it) }
                                 context.app().chatLog.clear()
                                 settings.clear()
                                 askDelete = false

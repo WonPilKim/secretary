@@ -69,10 +69,11 @@ class MemoRepository(private val col: CollectionReference, private val files: Co
             createdAt = d.getLong("createdAt") ?: 0L,
             updatedAt = d.getLong("updatedAt"),
             attachments = atts,
+            remindAt = d.getLong("remindAt")?.takeIf { it > 0 },
         )
     }
     private fun Memo.toMap(): Map<String, Any?> {
-        val m = mutableMapOf<String, Any?>("text" to text, "createdAt" to createdAt, "updatedAt" to updatedAt)
+        val m = mutableMapOf<String, Any?>("text" to text, "createdAt" to createdAt, "updatedAt" to updatedAt, "remindAt" to remindAt)
         if (attachments.isNotEmpty()) {
             m["attachments"] = attachments.map { mapOf("id" to it.id, "type" to it.type, "sec" to it.sec.toLong()) }
         }

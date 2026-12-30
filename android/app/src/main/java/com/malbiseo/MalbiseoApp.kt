@@ -31,6 +31,7 @@ class MalbiseoApp : Application() {
         ReviewPrompt.init(this)
         ReminderScheduler.createChannel(this)
         GoalReminder.createChannel(this)
+        com.malbiseo.reminder.MemoReminder.createChannel(this)
         // 자동 로그인을 꺼두었으면 앱을 새로 켤 때마다 로그아웃
         appScope.launch { auth.applyAutoLogin(settings.autoLogin.first()) }
         // Claude API 키 기능 삭제: 예전에 입력해 둔 키가 있으면 기기에서 지운다

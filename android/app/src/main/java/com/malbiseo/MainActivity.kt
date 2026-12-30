@@ -42,10 +42,17 @@ class MainActivity : ComponentActivity() {
     private fun readOpenGoal(intent: Intent?) {
         val id = intent?.getLongExtra(EXTRA_OPEN_GOAL, -1L) ?: -1L
         if (id > 0) openGoal.value = id
+        // 메모 알림을 눌러 열었으면 그 메모로
+        val memo = intent?.getLongExtra(EXTRA_OPEN_MEMO, -1L) ?: -1L
+        if (memo > 0) openMemo.value = memo
     }
 
     companion object {
         const val EXTRA_OPEN_GOAL = "open_goal"
+        const val EXTRA_OPEN_MEMO = "open_memo"
+
+        /** 열어야 할 메모 id (화면이 열고 나면 null 로 되돌림) */
+        val openMemo = MutableStateFlow<Long?>(null)
 
         /** 열어야 할 목표 id (화면이 열고 나면 null 로 되돌림) */
         val openGoal = MutableStateFlow<Long?>(null)

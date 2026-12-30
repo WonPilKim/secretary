@@ -58,15 +58,16 @@ enum Reminders {
     }
 
     /// 앱을 열거나 새로고침할 때: 안드로이드에서 만든 일정까지 포함해 다가오는 일정 알림을 모두 다시 예약
-    /// (iOS 는 앱당 예약 알림이 64개까지라 가까운 일정 20개만 — 나머지는 목표 알림 몫)
+    /// (iOS 는 앱당 예약 알림이 64개까지라 가까운 일정 16개(×2)만 — 나머지는 목표·메모 알림 몫)
     static func rescheduleAll(_ items: [Schedule]) async {
         let upcoming = items.filter { !$0.done && $0.startAt > Date() }
             .sorted { $0.startAt < $1.startAt }
-            .prefix(20)
+            .prefix(16)
         let center = UNUserNotificationCenter.current()
-        // 목표 알림은 남겨 두고 일정 알림만 지운다
+        // 목표·메모 알림은 남겨 두고 일정 알림만 지운다
         let pending = await center.pendingNotificationRequests()
-        center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { !$0.hasPrefix(goalPrefix) })
+        center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier)
+            .filter { !$0.hasPrefix(goalPrefix) && !$0.hasPrefix(memoPrefix) })
         guard !upcoming.isEmpty else { return }
         for s in upcoming { await schedule(s) }
     }
@@ -74,8 +75,8 @@ enum Reminders {
     // MARK: 목표 매일 알림
 
     private static let goalPrefix = "goal."
-    /// 목표 알림에 쓸 수 있는 예약 개수 (일정 20개 × 2 를 빼고 남는 몫)
-    private static let goalBudget = 24
+    /// 목표 알림에 쓸 수 있는 예약 개수 (일정 16개 × 2, 메모 12개를 빼고 남는 몫)
+    private static let goalBudget = 20
 
     /// 목표마다 정한 시각에 "오늘 기록했나요?"를 며칠 치 미리 예약한다.
     /// 오늘 이미 기록했으면 오늘 것은 빼고, 앱을 열거나 기록할 때마다 새로 맞춘다.
@@ -101,6 +102,43 @@ enum Reminders {
                 await add(id: "\(goalPrefix)\(g.id).\(GoalLogic.key(day))", title: "목표 · \(g.title)", body: body, at: fire)
             }
         }
+    }
+
+    // MARK: 메모 알림 (한 번만)
+
+    static let memoPrefix = "memo."
+    /// 메모 알림에 쓸 수 있는 예약 개수 (가까운 것부터)
+    private static let memoBudget = 12
+
+    /// 알림 시각이 남은 메모를 가까운 순서로 다시 예약한다
+    static func scheduleMemos(_ memos: [Memo]) async {
+        let center = UNUserNotificationCenter.current()
+        let pending = await center.pendingNotificationRequests()
+        center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { $0.hasPrefix(memoPrefix) })
+        let now = Date()
+        let upcoming = memos.filter { ($0.remindAt ?? .distantPast) > now }
+            .sorted { ($0.remindAt ?? now) < ($1.remindAt ?? now) }
+            .prefix(memoBudget)
+        guard !upcoming.isEmpty, await authorized() else { return }
+        for m in upcoming {
+            let (title, body) = memoTexts(m.text)
+            await add(id: memoPrefix + m.id, title: "🔔 \(title)", body: body, at: m.remindAt!)
+        }
+    }
+
+    /// 알림 제목(첫 줄)과 내용(나머지)
+    static func memoTexts(_ text: String) -> (String, String) {
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let first = lines.first else { return ("사진 메모", "메모 알림이에요") }
+        let rest = lines.dropFirst().joined(separator: " · ")
+        return (String(first.prefix(60)), rest.isEmpty ? "메모 알림이에요" : rest)
+    }
+
+    /// "오늘 오후 6:00", "내일 오전 7:00", "12월 31일 (목) 오전 7:00"
+    static func memoLabel(_ d: Date) -> String {
+        let cal = Calendar.current
+        let day = cal.isDateInToday(d) ? "오늘" : cal.isDateInTomorrow(d) ? "내일" : cal.isDateInYesterday(d) ? "어제" : Fmt.date.string(from: d)
+        return "\(day) \(Fmt.time.string(from: d))"
     }
 
     static func cancel(_ id: String) {
@@ -135,5 +173,27 @@ enum Reminders {
         let request = UNNotificationRequest(identifier: id, content: content,
                                             trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
         try? await UNUserNotificationCenter.current().add(request)
+    }
+}
+
+/// 알림을 눌렀을 때 열 화면 (메모 알림 → 메모 탭), 앱을 보고 있을 때도 알림 배너를 띄운다
+final class NotificationRouter: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
+    static let shared = NotificationRouter()
+    /// 열어야 할 메모 id (화면이 열고 나면 nil 로 되돌림)
+    @Published var openMemoId: String?
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let id = response.notification.request.identifier
+        if id.hasPrefix(Reminders.memoPrefix) {
+            let memoId = String(id.dropFirst(Reminders.memoPrefix.count))
+            DispatchQueue.main.async { self.openMemoId = memoId }
+        }
+        completionHandler()
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
     }
 }

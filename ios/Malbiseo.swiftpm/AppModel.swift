@@ -16,6 +16,8 @@ final class AppModel: ObservableObject {
     @Published var openRecorder = false
     @Published var openNewSchedule = false
     @Published var openNewGoal = false
+    /// 메모 알림을 눌러 열었을 때 강조할 메모
+    @Published var highlightMemoId: String?
     @Published var loading = false
     @Published var errorMessage: String?
     /// true 가 되면 메인 화면이 App Store 별점 창을 띄운다 (ReviewPrompt 조건 충족 시)
@@ -84,6 +86,7 @@ final class AppModel: ObservableObject {
     func rescheduleReminders() async {
         await Reminders.rescheduleAll(schedules)
         await Reminders.scheduleGoals(goals, logs: goalLogs)
+        await Reminders.scheduleMemos(memos)
     }
 
     func signOut() {
@@ -125,6 +128,7 @@ final class AppModel: ObservableObject {
             // 안드로이드에서 만든 일정까지 이 기기 알림에 등록
             await Reminders.rescheduleAll(schedules)
             await Reminders.scheduleGoals(goals, logs: goalLogs)
+            await Reminders.scheduleMemos(memos)
         } catch is CancellationError {
             // 당겨서 새로고침 도중 화면이 바뀌어 취소된 것: 오류를 띄우지 않는다
             return
@@ -140,14 +144,15 @@ final class AppModel: ObservableObject {
 
     // MARK: 메모
 
-    func addMemo(_ text: String, files: [NewMemoFile] = []) async -> Bool {
+    func addMemo(_ text: String, files: [NewMemoFile] = [], remindAt: Date? = nil) async -> Bool {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty || !files.isEmpty else { return false }
         do {
             let s = try await validSession()
             for f in files { MemoFileCache.save(f.data, id: f.id) }
-            let memo = try await FirebaseREST.addMemo(s, text: t, files: files)
+            let memo = try await FirebaseREST.addMemo(s, text: t, files: files, remindAt: remindAt)
             memos.insert(memo, at: 0)
+            if memo.remindAt != nil { await Reminders.scheduleMemos(memos) }
             noteSuccess()
             return true
         } catch {
@@ -163,8 +168,23 @@ final class AppModel: ObservableObject {
             try await FirebaseREST.deleteMemo(s, id: memo.id, fileIds: ids)
             memos.removeAll { $0.id == memo.id }
             for i in ids { MemoFileCache.remove(i) }
+            if memo.remindAt != nil { await Reminders.scheduleMemos(memos) }
         } catch {
             handle(error)
+        }
+    }
+
+    /// 메모 알림 시각 바꾸기 (nil 이면 끄기)
+    func setMemoRemind(_ memo: Memo, at: Date?) async -> Bool {
+        do {
+            let s = try await validSession()
+            try await FirebaseREST.setMemoRemind(s, id: memo.id, at: at)
+            if let i = memos.firstIndex(where: { $0.id == memo.id }) { memos[i].remindAt = at }
+            await Reminders.scheduleMemos(memos)
+            return true
+        } catch {
+            handle(error)
+            return false
         }
     }
 

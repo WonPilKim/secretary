@@ -42,6 +42,8 @@ struct Memo: Identifiable, Codable {
     let text: String
     let createdAt: Date
     var attachments: [MemoAttachment]? = nil
+    /// 메모 알림 시각. nil 이면 알림 없음 (한 번만 울린다)
+    var remindAt: Date? = nil
 }
 
 /// 저장하기 전의 첨부 파일
@@ -301,7 +303,9 @@ enum FirebaseREST {
                 let aid = str(m["id"])
                 return aid.isEmpty ? nil : MemoAttachment(id: aid, type: str(m["type"]), sec: Int(int(m["sec"])))
             }
-            return Memo(id: id, text: str(f["text"]), createdAt: date(f["createdAt"]), attachments: atts.isEmpty ? nil : atts)
+            let r = int(f["remindAt"])
+            return Memo(id: id, text: str(f["text"]), createdAt: date(f["createdAt"]), attachments: atts.isEmpty ? nil : atts,
+                        remindAt: r > 0 ? Date(timeIntervalSince1970: Double(r) / 1000) : nil)
         }
     }
 
@@ -359,7 +363,7 @@ enum FirebaseREST {
         String(Int64(Date().timeIntervalSince1970 * 1000) * 1000 + Int64.random(in: 0..<1000))
     }
 
-    static func addMemo(_ s: Session, text: String, files: [NewMemoFile] = []) async throws -> Memo {
+    static func addMemo(_ s: Session, text: String, files: [NewMemoFile] = [], remindAt: Date? = nil) async throws -> Memo {
         let id = newId()
         let now = Date()
         // 첨부 파일을 먼저 올리고, 메모에는 첨부 목록(id·종류·길이)만 적는다
@@ -390,8 +394,17 @@ enum FirebaseREST {
             "updatedAt": ["nullValue": NSNull()],
         ]
         if !attValues.isEmpty { fields["attachments"] = ["arrayValue": ["values": attValues]] }
+        if let remindAt { fields["remindAt"] = ["integerValue": ms(remindAt)] }
         _ = try await send(s, method: "PATCH", path: "users/\(s.uid)/memos/\(id)", body: ["fields": fields])
-        return Memo(id: id, text: text, createdAt: now, attachments: atts.isEmpty ? nil : atts)
+        return Memo(id: id, text: text, createdAt: now, attachments: atts.isEmpty ? nil : atts, remindAt: remindAt)
+    }
+
+    /// 메모 알림 시각만 바꾼다 (nil 이면 알림 끄기)
+    static func setMemoRemind(_ s: Session, id: String, at: Date?) async throws {
+        let value: [String: Any] = at.map { ["integerValue": ms($0)] } ?? ["nullValue": NSNull()]
+        _ = try await send(s, method: "PATCH", path: "users/\(s.uid)/memos/\(id)",
+                           query: [URLQueryItem(name: "updateMask.fieldPaths", value: "remindAt")],
+                           body: ["fields": ["remindAt": value]])
     }
 
     /// 메모와 그 첨부 파일을 함께 지운다

@@ -33,6 +33,7 @@ struct MainTabView: View {
     @EnvironmentObject var model: AppModel
     @State private var tab: AppTab = .assistant
     @Environment(\.requestReview) private var requestReview
+    @ObservedObject private var router = NotificationRouter.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -50,6 +51,13 @@ struct MainTabView: View {
             BottomBar(tab: $tab)
         }
         .background(Color.appBackground.ignoresSafeArea())
+        // 메모 알림을 눌러 열었으면 메모 탭으로 (그 메모가 위에 보이게)
+        .onReceive(router.$openMemoId) { id in
+            guard let id else { return }
+            tab = .memos
+            model.highlightMemoId = id
+            router.openMemoId = nil
+        }
         .task { if model.memos.isEmpty && model.meetings.isEmpty && model.schedules.isEmpty { await model.reload() } }
         // 저장을 여러 번 해서 조건이 되면, 저장 직후가 아니라 잠깐 뒤에 별점 창을 띄운다
         .onChange(of: model.askReview) { ask in

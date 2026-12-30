@@ -127,6 +127,8 @@ fun AppRoot() {
                     val logs = goals.flatMap { data.goals.listLogs(it.id) }
                     GoalReminder.rescheduleAll(context, goals, logs)
                 }
+                // 메모 알림도 다시 예약
+                runCatching { com.malbiseo.reminder.MemoReminder.rescheduleAll(context, data.memos.list()) }
             }
             CompositionLocalProvider(LocalUser provides s.user, LocalUserData provides data) { AppNav() }
         }
@@ -149,6 +151,15 @@ fun AppNav() {
             MainActivity.openGoal.value = null
             nav.go(Routes.GOALS)
             nav.navigate(Routes.goal(id))
+        }
+    }
+    // 메모 알림을 눌러 열었으면 그 메모로
+    val openMemo by MainActivity.openMemo.collectAsState()
+    LaunchedEffect(openMemo) {
+        openMemo?.let { id ->
+            MainActivity.openMemo.value = null
+            nav.go(Routes.MEMOS)
+            nav.navigate(Routes.memo(id))
         }
     }
 

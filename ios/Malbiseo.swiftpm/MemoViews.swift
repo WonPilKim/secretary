@@ -7,6 +7,13 @@ struct MemoTabView: View {
     @State private var query = ""
     @State private var showNew = false
     @State private var toDelete: Memo?
+    @State private var remindTarget: Memo?
+
+    private var upcoming: [Memo] {
+        let now = Date()
+        return model.memos.filter { ($0.remindAt ?? .distantPast) > now }
+            .sorted { ($0.remindAt ?? now) < ($1.remindAt ?? now) }
+    }
 
     private var filtered: [Memo] {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -42,8 +49,11 @@ struct MemoTabView: View {
                                    message: model.memos.isEmpty ? "오른쪽 아래 + 버튼으로 메모를 추가해 보세요" : "다른 단어로 찾아보세요")
                 } else {
                     LazyVStack(spacing: 10) {
+                        if query.trimmingCharacters(in: .whitespaces).isEmpty && !upcoming.isEmpty {
+                            UpcomingMemoReminders(memos: upcoming) { remindTarget = $0 }
+                        }
                         ForEach(filtered) { memo in
-                            MemoCard(memo: memo, onDelete: { toDelete = memo })
+                            MemoCard(memo: memo, onDelete: { toDelete = memo }, onRemind: { remindTarget = memo })
                         }
                     }
                     .padding(.horizontal, 16)
@@ -63,6 +73,13 @@ struct MemoTabView: View {
             .padding(20)
         }
         .sheet(isPresented: $showNew) { NewMemoView() }
+        .sheet(item: $remindTarget) { MemoRemindSheet(memo: $0) }
+        // 메모 알림을 눌러 열었으면 그 메모를 보여 준다
+        .onReceive(model.$highlightMemoId) { id in
+            guard let id else { return }
+            if let m = model.memos.first(where: { $0.id == id }) { remindTarget = m }
+            model.highlightMemoId = nil
+        }
         .alert("메모 삭제", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } })) {
             Button("삭제", role: .destructive) {
                 if let m = toDelete { Task { await model.deleteMemo(m) } }
@@ -78,6 +95,7 @@ struct MemoTabView: View {
 struct MemoCard: View {
     let memo: Memo
     let onDelete: () -> Void
+    var onRemind: () -> Void = {}
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -88,10 +106,12 @@ struct MemoCard: View {
                 if let atts = memo.attachments, !atts.isEmpty {
                     MemoAttachRow(attachments: atts)
                 }
+                if let at = memo.remindAt { MemoBell(at: at) }
                 Text(Fmt.shortDateTime.string(from: memo.createdAt)).font(.caption).foregroundColor(.subText)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Menu {
+                Button(action: onRemind) { Label(memo.remindAt == nil ? "알림 설정" : "알림 변경", systemImage: "bell") }
                 ShareLink(item: ShareText.memo(memo)) { Label("공유 (카카오톡 등)", systemImage: "square.and.arrow.up") }
                 Button { UIPasteboard.general.string = memo.text } label: { Label("복사", systemImage: "doc.on.doc") }
                 Button(role: .destructive, action: onDelete) { Label("삭제", systemImage: "trash") }
@@ -102,6 +122,7 @@ struct MemoCard: View {
         }
         .card()
         .contextMenu {
+            Button(action: onRemind) { Label(memo.remindAt == nil ? "알림 설정" : "알림 변경", systemImage: "bell") }
             ShareLink(item: ShareText.memo(memo)) { Label("공유 (카카오톡 등)", systemImage: "square.and.arrow.up") }
             Button { UIPasteboard.general.string = memo.text } label: { Label("복사", systemImage: "doc.on.doc") }
             Button(role: .destructive, action: onDelete) { Label("삭제", systemImage: "trash") }
@@ -115,7 +136,9 @@ struct NewMemoView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var files: [NewMemoFile] = []
+    @State private var remindAt: Date?
     @State private var saving = false
+    @State private var error: String?
 
     var body: some View {
         NavigationStack {
@@ -131,6 +154,9 @@ struct NewMemoView: View {
                     .font(.footnote).foregroundColor(.subText)
                 MemoAttachEditor(files: $files)
                     .padding(.top, 6)
+                MemoRemindEditor(remindAt: $remindAt)
+                    .padding(.top, 6)
+                if let error { Text(error).font(.footnote).foregroundColor(.red) }
             }
             .padding(16)
             }
@@ -141,9 +167,13 @@ struct NewMemoView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(saving ? "저장 중…" : "저장") {
+                        if let at = remindAt, at <= Date() {
+                            error = "알림 시간이 이미 지났어요. 시간을 다시 골라 주세요."
+                            return
+                        }
                         saving = true
                         Task {
-                            let ok = await model.addMemo(text, files: files)
+                            let ok = await model.addMemo(text, files: files, remindAt: remindAt)
                             saving = false
                             if ok { dismiss() }
                         }

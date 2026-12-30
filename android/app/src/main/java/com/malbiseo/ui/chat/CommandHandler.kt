@@ -119,6 +119,12 @@ class CommandHandler(private val data: UserData, context: Context) {
             }
         }
 
+        // ── 메모 알림: "내일 아침 7시에 우산 챙기라고 알려줘", "30분 뒤에 빨래 꺼내라고 알려줘", "알림 뭐 있어?" ──
+        if (!saveIntent) {
+            if (MemoRemindParser.isListQuery(cmd)) return listMemoReminders()
+            MemoRemindParser.parse(cmd)?.let { return saveRemind(it) }
+        }
+
         // ── 말로 지우기: "오늘 일정 삭제", "내일 3시 치과 일정 지워줘", "어제 메모 삭제" ──
         if (!saveIntent) startDelete(cmd)?.let { return it }
 
@@ -356,6 +362,35 @@ class CommandHandler(private val data: UserData, context: Context) {
         return CommandResult.Reply("메모했어요: \"$content\"")
     }
 
+    // ───────── 메모 알림 ─────────
+
+    private fun saveRemind(r: MemoRemindParser.Result): CommandResult {
+        val at = r.at ?: return CommandResult.Reply(
+            "언제 알려 드릴까요?\n예: \"내일 아침 7시에 ${r.content} 알려줘\", \"30분 뒤에 알려줘\""
+        )
+        if (at <= System.currentTimeMillis()) {
+            return CommandResult.Reply("${describe(at.toLocalDateTime())}은 이미 지난 시간이에요. 다시 말씀해 주세요.")
+        }
+        val memo = Memo(text = r.content, remindAt = at)
+        val saved = memo.copy(id = data.memos.insert(memo))
+        com.malbiseo.reminder.MemoReminder.schedule(appContext, saved)
+        val guess = if (r.timeGuessed) "\n(시간을 말씀하지 않아 오전 9시로 정했어요)" else ""
+        return CommandResult.Reply(
+            "\"${r.content}\" 메모를 저장했어요. ${com.malbiseo.reminder.MemoReminder.label(at)}에 알려 드릴게요.$guess"
+        )
+    }
+
+    private suspend fun listMemoReminders(): CommandResult {
+        val now = System.currentTimeMillis()
+        val list = data.memos.list().filter { (it.remindAt ?: 0) > now }.sortedBy { it.remindAt }
+        if (list.isEmpty()) return CommandResult.Reply("남은 메모 알림이 없어요.\n\"내일 아침 7시에 우산 챙기라고 알려줘\"처럼 말해 보세요.")
+        return CommandResult.Reply(
+            "메모 알림 ${list.size}개가 남았어요.\n" + list.take(5).joinToString("\n") {
+                "• ${com.malbiseo.reminder.MemoReminder.split(it.text).first} (${com.malbiseo.reminder.MemoReminder.label(it.remindAt ?: 0)})"
+            }
+        )
+    }
+
     private data class MemoQuery(val keyword: String, val lastOnly: Boolean, val todayOnly: Boolean)
 
     /** 끝이 묻는 말이면 메모 조회 */
@@ -484,7 +519,12 @@ class CommandHandler(private val data: UserData, context: Context) {
         val ids = idx.map { d.ids[it] }
         if (d.memo) {
             val memos = data.memos.list().associateBy { it.id }
-            ids.forEach { id -> memos[id]?.let { data.memos.delete(it) } }
+            ids.forEach { id ->
+                memos[id]?.let {
+                    com.malbiseo.reminder.MemoReminder.cancel(appContext, it.id)
+                    data.memos.delete(it)
+                }
+            }
         } else {
             ids.forEach { id ->
                 data.schedules.get(id)?.let {

@@ -19,6 +19,10 @@ import com.malbiseo.ui.common.formatTime
 class ReminderReceiver : BroadcastReceiver() {
     @SuppressLint("MissingPermission")
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == MemoReminder.ACTION) {
+            MemoReminder.notify(context, intent)
+            return
+        }
         val id = intent.getLongExtra(ReminderScheduler.EXTRA_ID, -1L)
         val title = intent.getStringExtra(ReminderScheduler.EXTRA_TITLE) ?: return
         val note = intent.getStringExtra(ReminderScheduler.EXTRA_NOTE).orEmpty()

@@ -352,6 +352,28 @@ struct AssistantView: View {
         return await model.addMemo(content) ? "메모했어요: \"\(content)\"" : "메모를 저장하지 못했어요. 잠시 후 다시 시도해 주세요."
     }
 
+    // MARK: 메모 알림
+
+    private func saveRemind(_ r: MemoRemindParser.Result) async -> String {
+        guard let at = r.at else {
+            return "언제 알려 드릴까요?\n예: \"내일 아침 7시에 \(r.content) 알려줘\", \"30분 뒤에 알려줘\""
+        }
+        if at <= Date() { return "\(describe(at))은 이미 지난 시간이에요. 다시 말씀해 주세요." }
+        guard await model.addMemo(r.content, remindAt: at) else { return "메모를 저장하지 못했어요. 잠시 후 다시 시도해 주세요." }
+        let guess = r.timeGuessed ? "\n(시간을 말씀하지 않아 오전 9시로 정했어요)" : ""
+        return "\"\(r.content)\" 메모를 저장했어요. \(Reminders.memoLabel(at))에 알려 드릴게요.\(guess)"
+    }
+
+    private func listMemoReminders() -> String {
+        let now = Date()
+        let list = model.memos.filter { ($0.remindAt ?? .distantPast) > now }
+            .sorted { ($0.remindAt ?? now) < ($1.remindAt ?? now) }
+        if list.isEmpty { return "남은 메모 알림이 없어요.\n\"내일 아침 7시에 우산 챙기라고 알려줘\"처럼 말해 보세요." }
+        return "메모 알림 \(list.count)개가 남았어요.\n" + list.prefix(5).map {
+            "• \(Reminders.memoTexts($0.text).0) (\(Reminders.memoLabel($0.remindAt ?? now)))"
+        }.joined(separator: "\n")
+    }
+
     // MARK: 말로 지우기 (일정은 그날 일정, 메모는 등록일 기준)
 
     struct DeleteTarget {
@@ -769,6 +791,12 @@ struct AssistantView: View {
             if cmd.count <= 15 && matches(cmd, Self.yes) { return await saveAndReply(p) }
             if cmd.count <= 15 && matches(cmd, Self.no) { return "일정 추가를 취소했어요." }
             // 그 밖의 말은 새 명령으로 처리
+        }
+
+        // 메모 알림: "내일 아침 7시에 우산 챙기라고 알려줘", "30분 뒤에 빨래 꺼내라고 알려줘", "알림 뭐 있어?"
+        if !saveIntent {
+            if MemoRemindParser.isListQuery(cmd) { return listMemoReminders() }
+            if let r = MemoRemindParser.parse(cmd) { return await saveRemind(r) }
         }
 
         // 말로 지우기: "오늘 일정 삭제", "내일 3시 치과 일정 지워줘", "어제 메모 삭제"
