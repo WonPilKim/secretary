@@ -382,6 +382,16 @@ fun MeetingDetailScreen(id: Long, onBack: () -> Unit) {
     var draft by remember { mutableStateOf("") }
     var askDelete by remember { mutableStateOf(false) }
 
+    val data = LocalUserData.current
+    // 처음 열 때 회의 속 할 일·다음 일정을 찾아 둔다 (기기 안에서, 한 번만)
+    LaunchedEffect(meeting?.id, meeting?.actions == null) {
+        val mm = meeting ?: return@LaunchedEffect
+        if (mm.actions == null && mm.transcript.isNotBlank()) {
+            val found = withContext(Dispatchers.Default) { com.malbiseo.ai.MeetingActions.extract(mm.transcript, mm.createdAt) }
+            dao.setActions(mm.id, found)
+        }
+    }
+
     val m = meeting ?: run {
         Column { ScreenHeader("회의록", onBack = onBack) }
         return
@@ -464,7 +474,21 @@ fun MeetingDetailScreen(id: Long, onBack: () -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
+
+            // 회의에서 찾은 할 일 → 일정·메모 알림·메모
+            if (m.transcript.isNotBlank()) {
+                MeetingActionsCard(m, data, onRefind = {
+                    scope.launch {
+                        val found = withContext(Dispatchers.Default) { com.malbiseo.ai.MeetingActions.extract(m.transcript, m.createdAt) }
+                        // 이미 추가한 것은 남겨 둔다
+                        val added = m.actions.orEmpty().filter { it.status == "added" }
+                        val fresh = found.filter { f -> added.none { it.title == f.title && it.kind == f.kind } }
+                        dao.setActions(m.id, (added + fresh).mapIndexed { i, a -> a.copy(id = "a${i + 1}") })
+                    }
+                })
+                Spacer(Modifier.height(16.dp))
+            }
 
             // 녹취록
             Row(verticalAlignment = Alignment.CenterVertically) {

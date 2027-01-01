@@ -227,7 +227,28 @@ final class AppModel: ObservableObject {
         if let i = meetings.firstIndex(where: { $0.id == m.id }) {
             let o = meetings[i]
             meetings[i] = Meeting(id: o.id, title: o.title, transcript: o.transcript, summary: summary,
-                                  durationSec: o.durationSec, createdAt: o.createdAt)
+                                  durationSec: o.durationSec, createdAt: o.createdAt, actions: o.actions)
+        }
+    }
+
+    /// 회의에서 할 일·다음 일정을 찾아 저장한다. 이미 추가한 항목은 남겨 둔다.
+    /// Apple Intelligence 가 되면 AI 로, 아니면 규칙으로 (둘 다 기기 안에서, 외부 전송 없음)
+    func findMeetingActions(_ m: Meeting) async {
+        let found = await MeetingActions.find(title: m.title, transcript: m.transcript, meetingAt: m.createdAt)
+        let added = (m.actions ?? []).filter { $0.status == "added" }
+        let fresh = found.filter { f in !added.contains { $0.kind == f.kind && $0.title == f.title } }
+        var list = added + fresh
+        for i in list.indices { list[i].id = "a\(i + 1)" }
+        await setMeetingActions(m.id, list)
+    }
+
+    func setMeetingActions(_ meetingId: String, _ list: [MeetingAction]) async {
+        if let i = meetings.firstIndex(where: { $0.id == meetingId }) { meetings[i].actions = list }
+        do {
+            let s = try await validSession()
+            try await FirebaseREST.setMeetingActions(s, id: meetingId, actions: list)
+        } catch {
+            handle(error)
         }
     }
 

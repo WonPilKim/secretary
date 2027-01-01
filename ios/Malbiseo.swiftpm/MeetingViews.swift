@@ -235,6 +235,7 @@ struct MeetingDetailView: View {
     @State private var summarizing = false
     @State private var error: String?
     @State private var askDelete = false
+    @State private var findingActions = false
 
     private var meeting: Meeting? { model.meetings.first { $0.id == meetingId } }
 
@@ -243,6 +244,14 @@ struct MeetingDetailView: View {
             if let meeting { content(meeting) } else { Text("회의록을 찾을 수 없어요").foregroundColor(.subText) }
         }
         .background(Color.appBackground.ignoresSafeArea())
+        // 처음 열 때 회의 속 할 일·다음 일정을 한 번 찾아 둔다 (기기 안에서)
+        .task(id: meetingId) {
+            guard let m = meeting, m.actions == nil,
+                  !m.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            findingActions = true
+            await model.findMeetingActions(m)
+            findingActions = false
+        }
     }
 
     /// 요약 실행. AI 요약이 실패하면 무료 요약으로 대신한다.
@@ -324,6 +333,11 @@ struct MeetingDetailView: View {
                     }
                 }
                 .card(.brandContainer.opacity(0.6))
+
+                // 회의에서 찾은 할 일 → 일정 · 메모 알림 · 메모
+                if !m.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    MeetingActionsCard(meeting: m, finding: $findingActions)
+                }
 
                 Text("녹취록").font(.headline)
                 TranscriptText(text: m.transcript).textSelection(.enabled)

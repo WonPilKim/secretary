@@ -62,6 +62,8 @@ struct Meeting: Identifiable, Codable {
     let summary: String?
     let durationSec: Int
     let createdAt: Date
+    /// 회의에서 찾은 할 일·다음 일정. nil 이면 아직 찾지 않음
+    var actions: [MeetingAction]? = nil
 }
 
 struct Schedule: Identifiable, Codable {
@@ -313,9 +315,22 @@ enum FirebaseREST {
     static func meetings(_ s: Session) async throws -> [Meeting] {
         try await list(s, "meetings", orderBy: "createdAt desc").map { (id, f) -> Meeting in
             let summary = str(f["summary"])
+            var actions: [MeetingAction]? = nil
+            if let arr = (f["actions"] as? [String: Any])?["arrayValue"] as? [String: Any] {
+                let raw = arr["values"] as? [[String: Any]] ?? []
+                actions = raw.compactMap { a -> MeetingAction? in
+                    guard let m = (a["mapValue"] as? [String: Any])?["fields"] as? [String: Any] else { return nil }
+                    let at = int(m["at"])
+                    let status = str(m["status"])
+                    return MeetingAction(id: str(m["id"]), kind: str(m["kind"]).isEmpty ? "memo" : str(m["kind"]),
+                                         title: str(m["title"]),
+                                         at: at > 0 ? Date(timeIntervalSince1970: Double(at) / 1000) : nil,
+                                         quote: str(m["quote"]), status: status.isEmpty ? "new" : status)
+                }
+            }
             return Meeting(id: id, title: str(f["title"]), transcript: str(f["transcript"]),
                            summary: summary.isEmpty ? nil : summary,
-                           durationSec: Int(int(f["durationSec"])), createdAt: date(f["createdAt"]))
+                           durationSec: Int(int(f["durationSec"])), createdAt: date(f["createdAt"]), actions: actions)
         }
     }
 
@@ -448,6 +463,23 @@ enum FirebaseREST {
         _ = try await send(s, method: "PATCH", path: "users/\(s.uid)/meetings/\(id)",
                            query: [URLQueryItem(name: "updateMask.fieldPaths", value: "summary")],
                            body: ["fields": ["summary": ["stringValue": summary]]])
+    }
+
+    /// 회의에서 찾은 할 일 목록만 저장 (안드로이드와 같은 필드: id, kind, title, at(ms), quote, status)
+    static func setMeetingActions(_ s: Session, id: String, actions: [MeetingAction]) async throws {
+        let values: [[String: Any]] = actions.map { a in
+            ["mapValue": ["fields": [
+                "id": ["stringValue": a.id],
+                "kind": ["stringValue": a.kind],
+                "title": ["stringValue": a.title],
+                "at": ["integerValue": a.at.map { ms($0) } ?? "0"],
+                "quote": ["stringValue": a.quote],
+                "status": ["stringValue": a.status],
+            ] as [String: Any]]]
+        }
+        _ = try await send(s, method: "PATCH", path: "users/\(s.uid)/meetings/\(id)",
+                           query: [URLQueryItem(name: "updateMask.fieldPaths", value: "actions")],
+                           body: ["fields": ["actions": ["arrayValue": ["values": values]]]])
     }
 
     static func deleteMeeting(_ s: Session, id: String) async throws {

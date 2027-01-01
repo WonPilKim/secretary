@@ -31,6 +31,8 @@ main.wide{max-width:1080px;padding-left:20px;padding-right:20px}
 .detail{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;min-height:300px}
 .detail h2{border:0;margin:0 0 4px;padding:0;font-size:22px}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 6px}
+.acts{border:1.5px solid color-mix(in srgb,var(--accent) 35%,transparent);background:color-mix(in srgb,var(--accent) 7%,var(--card));border-radius:14px;padding:10px;margin:10px 0 14px;display:grid;gap:7px}
+.act{background:var(--card);border-radius:10px;padding:9px 11px}.act .t{font-weight:700}.act .w,.acts>.w{font-size:12.5px;color:var(--muted,#6b7080)}.act .q{font-size:12px;font-style:italic;opacity:.7;margin-top:2px}.act.done .w{color:var(--accent);font-weight:700}
 .sumbox{background:color-mix(in srgb,var(--accent) 8%,var(--card));border-radius:12px;padding:14px 16px;margin:14px 0;white-space:pre-wrap}
 .label{font-weight:700;margin:18px 0 6px}
 .transcript{white-space:pre-wrap;line-height:1.75}
@@ -330,6 +332,24 @@ main.wide{max-width:1080px;padding-left:20px;padding-right:20px}
     var p=el('button','btn','🖨 인쇄 / PDF'); p.type='button'; p.onclick=function(){window.print();};
     a.appendChild(c); a.appendChild(d); a.appendChild(p); det.appendChild(a);
     if(m.summary){ det.appendChild(el('div','label','요약')); det.appendChild(el('div','sumbox',m.summary)); }
+    // 앱이 회의에서 찾은 할 일 (추가는 앱에서)
+    var acts=(m.actions||[]).filter(function(x){return x&&x.status!=='removed';});
+    if(acts.length){
+      det.appendChild(el('div','label','✨ 회의에서 찾은 할 일 '+acts.length+'개'));
+      var ab=el('div','acts');
+      acts.forEach(function(x){
+        var r=el('div','act'+(x.status==='added'?' done':''));
+        var ic=x.kind==='schedule'?'📅':x.kind==='remind'?'🔔':'📝';
+        r.appendChild(el('div','t',ic+' '+(x.title||'')));
+        var w=Number(x.at)>0?remindLabel(Number(x.at)):'';
+        var sub=x.status==='added'?'✓ '+(x.kind==='schedule'?'일정에 추가됨':x.kind==='remind'?'알림 설정됨':'메모에 저장됨')+(w?' · '+w:''):w;
+        if(sub) r.appendChild(el('div','w',sub));
+        if(x.quote&&x.status!=='added') r.appendChild(el('div','q','"'+x.quote+'"'));
+        ab.appendChild(r);
+      });
+      ab.appendChild(el('div','w','일정·알림·메모 추가는 앱의 회의록 화면에서 할 수 있어요.'));
+      det.appendChild(ab);
+    }
     det.appendChild(el('div','label','녹취록'));
     var tr=el('div','transcript');
     String(m.transcript||'').split('\n').forEach(function(line,i){

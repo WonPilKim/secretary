@@ -364,6 +364,25 @@ struct AssistantView: View {
         return "\"\(r.content)\" 메모를 저장했어요. \(Reminders.memoLabel(at))에 알려 드릴게요.\(guess)"
     }
 
+    private func meetingTodos() async -> String {
+        guard var m = model.meetings.max(by: { $0.createdAt < $1.createdAt }) else {
+            return "아직 회의록이 없어요. \"회의 시작\"이라고 말하면 기록을 시작해요."
+        }
+        if m.actions == nil {
+            await model.findMeetingActions(m)
+            m = model.meetings.first { $0.id == m.id } ?? m
+        }
+        let shown = (m.actions ?? []).filter { $0.status != "removed" }
+        let name = m.title.isEmpty ? "최근 회의" : m.title
+        if shown.isEmpty { return "\"\(name)\"에서 할 일이나 다음 일정을 찾지 못했어요." }
+        let lines = shown.map { a in
+            "• \(a.title)" + (a.at.map { " (\(Reminders.memoLabel($0)))" } ?? "") + (a.status == "added" ? " ✓" : "")
+        }.joined(separator: "\n")
+        let left = shown.filter { $0.status != "added" }.count
+        let tail = left > 0 ? "\n회의록 탭의 \"\(name)\"에서 버튼 한 번으로 일정·알림·메모에 넣을 수 있어요." : "\n모두 추가했어요."
+        return "\"\(name)\"에서 할 일 \(shown.count)개를 찾았어요.\n\(lines)\(tail)"
+    }
+
     private func listMemoReminders() -> String {
         let now = Date()
         let list = model.memos.filter { ($0.remindAt ?? .distantPast) > now }
@@ -791,6 +810,12 @@ struct AssistantView: View {
             if cmd.count <= 15 && matches(cmd, Self.yes) { return await saveAndReply(p) }
             if cmd.count <= 15 && matches(cmd, Self.no) { return "일정 추가를 취소했어요." }
             // 그 밖의 말은 새 명령으로 처리
+        }
+
+        // 회의 할 일: "방금 회의 할 일 뭐야?"
+        if !saveIntent && cmd.contains("회의"),
+           cmd.range(of: "(할\\s*일|해야\\s*할|액션|할\\s*거|숙제|뭐\\s*하기로)", options: .regularExpression) != nil {
+            return await meetingTodos()
         }
 
         // 메모 알림: "내일 아침 7시에 우산 챙기라고 알려줘", "30분 뒤에 빨래 꺼내라고 알려줘", "알림 뭐 있어?"

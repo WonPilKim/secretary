@@ -47,6 +47,22 @@ data class Meeting(
     val summary: String? = null,
     val durationSec: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
+    /** 회의에서 찾은 할 일·다음 일정. null 이면 아직 찾지 않음 */
+    val actions: List<MeetingAction>? = null,
+)
+
+/**
+ * 회의에서 찾은 할 일 하나.
+ * kind: "schedule"(일정) · "remind"(메모 알림) · "memo"(메모), at: 시각(ms, 없으면 0),
+ * quote: 근거가 된 회의 속 말, status: "new" · "added"(추가함) · "removed"(뺌)
+ */
+data class MeetingAction(
+    val id: String = "",
+    val kind: String,
+    val title: String,
+    val at: Long = 0L,
+    val quote: String = "",
+    val status: String = "new",
 )
 
 data class Schedule(

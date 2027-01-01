@@ -143,6 +143,9 @@ class CommandHandler(private val data: UserData, context: Context) {
             return saveMemo(content)
         }
 
+        // ── 회의 할 일: "방금 회의 할 일 뭐야?" ──
+        if (!saveIntent && "회의" in cmd && MEETING_TODO.containsMatchIn(cmd)) return meetingTodos()
+
         // ── 목표: "오늘 5만 원 저축했어", "운동했어", "몸무게 72키로", "목표 어때" ──
         if (!saveIntent) goalCommand(cmd)?.let { return it }
 
@@ -360,6 +363,23 @@ class CommandHandler(private val data: UserData, context: Context) {
         if (content.isEmpty()) return CommandResult.Reply("메모할 내용을 듣지 못했어요.")
         data.memos.insert(Memo(text = content))
         return CommandResult.Reply("메모했어요: \"$content\"")
+    }
+
+    // ───────── 회의 할 일 ─────────
+
+    private suspend fun meetingTodos(): CommandResult {
+        val m = data.meetings.latest() ?: return CommandResult.Reply("아직 회의록이 없어요. \"회의 시작\"이라고 말하면 기록을 시작해요.")
+        val list = m.actions ?: com.malbiseo.ai.MeetingActions.extract(m.transcript, m.createdAt).also { data.meetings.setActions(m.id, it) }
+        val shown = list.filter { it.status != "removed" }
+        val name = m.title.ifBlank { "최근 회의" }
+        if (shown.isEmpty()) return CommandResult.Reply("\"$name\"에서 할 일이나 다음 일정을 찾지 못했어요.")
+        val left = shown.count { it.status != "added" }
+        val lines = shown.joinToString("\n") { a ->
+            val w = if (a.at > 0) " (${com.malbiseo.reminder.MemoReminder.label(a.at)})" else ""
+            "• ${a.title}$w" + if (a.status == "added") " ✓" else ""
+        }
+        val tail = if (left > 0) "\n회의록 화면에서 버튼 한 번으로 일정·알림·메모에 넣을 수 있어요." else "\n모두 추가했어요."
+        return CommandResult.Navigate(Routes.meeting(m.id), "\"$name\"에서 할 일 ${shown.size}개를 찾았어요.\n$lines$tail")
     }
 
     // ───────── 메모 알림 ─────────
@@ -635,6 +655,7 @@ class CommandHandler(private val data: UserData, context: Context) {
         private val DONE_WORD = Regex("(했어|했다|했음|했습니다|했어요|완료|성공|지켰|끝냈|끝났|달성|체크|했지|함$|다녀왔|갔다\\s*왔)")
         private val NOT_DONE = Regex("(안\\s*했|못\\s*했|실패|안\\s*지켰|못\\s*지켰)")
         private val MONEY_WORD = Regex("(저축|저금|모았|모음|모아|입금|넣었|적금|벌었|아꼈)")
+        private val MEETING_TODO = Regex("(할\\s*일|해야\\s*할|액션|할\\s*거|숙제|뭐\\s*하기로)")
         private val WITHDRAW_WORD = Regex("(뺐|뺌|빼서|빼 ?썼|출금|인출|꺼냈|꺼내|찾아 ?썼|지출|썼|쓴|사용했|결제|샀|냈|나갔|소비)")
         /** "병원비로 3만 원 뺐어" 에서 "병원비" */
         private val ENTRY_NOTE = Regex("^\\s*(?:오늘\\s*)?([^\\d\\s]{1,15}?)(?:으로|로)\\s+\\d")

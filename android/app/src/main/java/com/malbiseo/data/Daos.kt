@@ -142,14 +142,41 @@ class MeetingRepository(private val col: CollectionReference) {
             summary = d.getString("summary"),
             durationSec = (d.getLong("durationSec") ?: 0L).toInt(),
             createdAt = d.getLong("createdAt") ?: 0L,
+            actions = (d.get("actions") as? List<*>)?.mapNotNull { a ->
+                val m = a as? Map<*, *> ?: return@mapNotNull null
+                MeetingAction(
+                    id = m["id"] as? String ?: "",
+                    kind = m["kind"] as? String ?: "memo",
+                    title = m["title"] as? String ?: "",
+                    at = (m["at"] as? Number)?.toLong() ?: 0L,
+                    quote = m["quote"] as? String ?: "",
+                    status = m["status"] as? String ?: "new",
+                )
+            },
         )
     }
-    private fun Meeting.toMap() = mapOf(
-        "title" to title, "transcript" to transcript, "summary" to summary,
-        "durationSec" to durationSec, "createdAt" to createdAt,
+    private fun MeetingAction.toMap() = mapOf(
+        "id" to id, "kind" to kind, "title" to title, "at" to at, "quote" to quote, "status" to status,
     )
+    private fun Meeting.toMap(): Map<String, Any?> {
+        val m = mutableMapOf<String, Any?>(
+            "title" to title, "transcript" to transcript, "summary" to summary,
+            "durationSec" to durationSec, "createdAt" to createdAt,
+        )
+        actions?.let { list -> m["actions"] = list.map { it.toMap() } }
+        return m
+    }
+
+    /** 찾은 할 일 목록만 저장 */
+    fun setActions(id: Long, list: List<MeetingAction>) {
+        col.document(id.toString()).update("actions", list.map { it.toMap() }).logFailure("할 일 저장")
+    }
 
     fun all(): Flow<List<Meeting>> = col.orderBy("createdAt", Query.Direction.DESCENDING).listFlow(::from)
+
+    /** 가장 최근 회의록 (말로 "방금 회의 할 일 뭐야?") */
+    suspend fun latest(): Meeting? =
+        col.orderBy("createdAt", Query.Direction.DESCENDING).limit(1).get().await().documents.firstNotNullOfOrNull(::from)
     fun observe(id: Long): Flow<Meeting?> = col.document(id.toString()).docFlow(::from)
 
     fun insert(meeting: Meeting): Long {
