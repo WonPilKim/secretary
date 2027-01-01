@@ -174,6 +174,10 @@ class MeetingRepository(private val col: CollectionReference) {
 
     fun all(): Flow<List<Meeting>> = col.orderBy("createdAt", Query.Direction.DESCENDING).listFlow(::from)
 
+    /** 최근 회의록 몇 개 (아침 브리핑의 남은 할 일) */
+    suspend fun recent(n: Long): List<Meeting> =
+        col.orderBy("createdAt", Query.Direction.DESCENDING).limit(n).get().await().documents.mapNotNull(::from)
+
     /** 가장 최근 회의록 (말로 "방금 회의 할 일 뭐야?") */
     suspend fun latest(): Meeting? =
         col.orderBy("createdAt", Query.Direction.DESCENDING).limit(1).get().await().documents.firstNotNullOfOrNull(::from)

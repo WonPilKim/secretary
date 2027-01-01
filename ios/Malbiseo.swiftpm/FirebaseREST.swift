@@ -482,6 +482,13 @@ enum FirebaseREST {
                            body: ["fields": ["actions": ["arrayValue": ["values": values]]]])
     }
 
+    /// 아침 브리핑용 공공 API 키 (Firebase 콘솔의 config/briefing 문서: kmaKey 기상청, ecosKey 한국은행). 저장소에는 넣지 않는다.
+    static func briefingKeys(_ s: Session) async throws -> (kma: String, ecos: String) {
+        guard let doc = try await get("config/briefing", session: s),
+              let f = doc["fields"] as? [String: Any] else { return ("", "") }
+        return (str(f["kmaKey"]).trimmingCharacters(in: .whitespaces), str(f["ecosKey"]).trimmingCharacters(in: .whitespaces))
+    }
+
     static func deleteMeeting(_ s: Session, id: String) async throws {
         _ = try await send(s, method: "DELETE", path: "users/\(s.uid)/meetings/\(id)")
     }

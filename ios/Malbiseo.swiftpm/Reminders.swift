@@ -67,7 +67,7 @@ enum Reminders {
         // 목표·메모 알림은 남겨 두고 일정 알림만 지운다
         let pending = await center.pendingNotificationRequests()
         center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier)
-            .filter { !$0.hasPrefix(goalPrefix) && !$0.hasPrefix(memoPrefix) })
+            .filter { !$0.hasPrefix(goalPrefix) && !$0.hasPrefix(memoPrefix) && $0 != Briefing.notificationId })
         guard !upcoming.isEmpty else { return }
         for s in upcoming { await schedule(s) }
     }
@@ -181,11 +181,15 @@ final class NotificationRouter: NSObject, ObservableObject, UNUserNotificationCe
     static let shared = NotificationRouter()
     /// 열어야 할 메모 id (화면이 열고 나면 nil 로 되돌림)
     @Published var openMemoId: String?
+    /// 아침 브리핑 알림(또는 단축어 "브리핑 듣기")으로 열렸으면 true
+    @Published var openBriefing = false
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let id = response.notification.request.identifier
-        if id.hasPrefix(Reminders.memoPrefix) {
+        if id == Briefing.notificationId {
+            DispatchQueue.main.async { self.openBriefing = true }
+        } else if id.hasPrefix(Reminders.memoPrefix) {
             let memoId = String(id.dropFirst(Reminders.memoPrefix.count))
             DispatchQueue.main.async { self.openMemoId = memoId }
         }

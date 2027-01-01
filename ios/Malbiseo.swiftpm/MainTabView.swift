@@ -34,6 +34,7 @@ struct MainTabView: View {
     @State private var tab: AppTab = .assistant
     @Environment(\.requestReview) private var requestReview
     @ObservedObject private var router = NotificationRouter.shared
+    @State private var showBriefing = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -58,6 +59,11 @@ struct MainTabView: View {
             model.highlightMemoId = id
             router.openMemoId = nil
         }
+        // 아침 브리핑 알림·단축어로 열었으면 브리핑 화면을 띄워 바로 읽는다
+        .onReceive(router.$openBriefing) { open in
+            if open { showBriefing = true; router.openBriefing = false }
+        }
+        .sheet(isPresented: $showBriefing) { BriefingView().environmentObject(model) }
         .task { if model.memos.isEmpty && model.meetings.isEmpty && model.schedules.isEmpty { await model.reload() } }
         // 저장을 여러 번 해서 조건이 되면, 저장 직후가 아니라 잠깐 뒤에 별점 창을 띄운다
         .onChange(of: model.askReview) { ask in

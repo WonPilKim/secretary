@@ -31,6 +31,7 @@ class BootReceiver : BroadcastReceiver() {
                     }
                     // 메모 알림도 다시 예약
                     MemoReminder.rescheduleAll(context, data.memos.list())
+                    com.malbiseo.briefing.Briefing.schedule(context)
                 }
             } catch (e: Exception) {
                 Log.w("BootReceiver", "알림 재예약 실패", e)

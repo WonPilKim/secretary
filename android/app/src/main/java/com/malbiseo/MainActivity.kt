@@ -45,11 +45,17 @@ class MainActivity : ComponentActivity() {
         // 메모 알림을 눌러 열었으면 그 메모로
         val memo = intent?.getLongExtra(EXTRA_OPEN_MEMO, -1L) ?: -1L
         if (memo > 0) openMemo.value = memo
+        // 아침 브리핑 알림을 눌러 열었으면 브리핑 화면으로
+        if (intent?.getBooleanExtra(EXTRA_OPEN_BRIEFING, false) == true) openBriefing.value = true
     }
 
     companion object {
         const val EXTRA_OPEN_GOAL = "open_goal"
         const val EXTRA_OPEN_MEMO = "open_memo"
+        const val EXTRA_OPEN_BRIEFING = "open_briefing"
+
+        /** 아침 브리핑 화면을 열어야 하는지 */
+        val openBriefing = MutableStateFlow(false)
 
         /** 열어야 할 메모 id (화면이 열고 나면 null 로 되돌림) */
         val openMemo = MutableStateFlow<Long?>(null)

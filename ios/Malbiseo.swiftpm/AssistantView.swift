@@ -812,6 +812,11 @@ struct AssistantView: View {
             // 그 밖의 말은 새 명령으로 처리
         }
 
+        // 아침 브리핑: "오늘 브리핑", "브리핑 해줘", "좋은 아침"
+        if !saveIntent && (cmd.contains("브리핑") || cmd.replacingOccurrences(of: " ", with: "").hasPrefix("좋은아침")) {
+            return await Briefing.build(model: model).speech
+        }
+
         // 회의 할 일: "방금 회의 할 일 뭐야?"
         if !saveIntent && cmd.contains("회의"),
            cmd.range(of: "(할\\s*일|해야\\s*할|액션|할\\s*거|숙제|뭐\\s*하기로)", options: .regularExpression) != nil {

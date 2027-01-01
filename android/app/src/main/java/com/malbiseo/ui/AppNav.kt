@@ -73,6 +73,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val GOALS = "goals"
     const val MEETING_RECORD = "meeting_record"
+    const val BRIEFING = "briefing"
 
     fun memo(id: Long) = "memo/$id"
     fun meeting(id: Long) = "meeting/$id"
@@ -129,6 +130,7 @@ fun AppRoot() {
                 }
                 // 메모 알림도 다시 예약
                 runCatching { com.malbiseo.reminder.MemoReminder.rescheduleAll(context, data.memos.list()) }
+                com.malbiseo.briefing.Briefing.schedule(context)
             }
             CompositionLocalProvider(LocalUser provides s.user, LocalUserData provides data) { AppNav() }
         }
@@ -151,6 +153,14 @@ fun AppNav() {
             MainActivity.openGoal.value = null
             nav.go(Routes.GOALS)
             nav.navigate(Routes.goal(id))
+        }
+    }
+    // 아침 브리핑 알림을 눌러 열었으면 브리핑 화면으로 (열면 바로 읽는다)
+    val openBriefing by MainActivity.openBriefing.collectAsState()
+    LaunchedEffect(openBriefing) {
+        if (openBriefing) {
+            MainActivity.openBriefing.value = false
+            nav.navigate(Routes.BRIEFING) { launchSingleTop = true }
         }
     }
     // 메모 알림을 눌러 열었으면 그 메모로
@@ -240,7 +250,10 @@ fun AppNav() {
                 )
             }
             composable(Routes.SETTINGS) {
-                SettingsScreen()
+                SettingsScreen(onBriefing = { nav.navigate(Routes.BRIEFING) })
+            }
+            composable(Routes.BRIEFING) {
+                com.malbiseo.briefing.BriefingScreen(onBack = { nav.popBackStack() })
             }
             composable(Routes.GOALS) {
                 GoalListScreen(

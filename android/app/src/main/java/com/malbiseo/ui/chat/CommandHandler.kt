@@ -143,6 +143,11 @@ class CommandHandler(private val data: UserData, context: Context) {
             return saveMemo(content)
         }
 
+        // ── 아침 브리핑: "오늘 브리핑", "브리핑 해줘", "좋은 아침" ──
+        if (!saveIntent && ("브리핑" in cmd || cmd.replace(" ", "").startsWith("좋은아침"))) {
+            return CommandResult.Reply(com.malbiseo.briefing.Briefing.build(appContext, data).speech)
+        }
+
         // ── 회의 할 일: "방금 회의 할 일 뭐야?" ──
         if (!saveIntent && "회의" in cmd && MEETING_TODO.containsMatchIn(cmd)) return meetingTodos()
 

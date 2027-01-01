@@ -76,7 +76,7 @@ final class AppModel: ObservableObject {
         let s = try await validSession()
         try await FirebaseREST.deleteAccount(s, password: password)
         Reminders.cancelAll()
-        for key in [Reminders.dayBeforeKey, Speaker.speakRepliesKey, Speaker.speakTypedKey] {
+        for key in [Reminders.dayBeforeKey, Speaker.speakRepliesKey, Speaker.speakTypedKey] + Briefing.allKeys {
             UserDefaults.standard.removeObject(forKey: key)
         }
         signOut()
@@ -87,6 +87,7 @@ final class AppModel: ObservableObject {
         await Reminders.rescheduleAll(schedules)
         await Reminders.scheduleGoals(goals, logs: goalLogs)
         await Reminders.scheduleMemos(memos)
+        await Briefing.schedule()
     }
 
     func signOut() {
@@ -129,6 +130,7 @@ final class AppModel: ObservableObject {
             await Reminders.rescheduleAll(schedules)
             await Reminders.scheduleGoals(goals, logs: goalLogs)
             await Reminders.scheduleMemos(memos)
+            await Briefing.schedule()
         } catch is CancellationError {
             // 당겨서 새로고침 도중 화면이 바뀌어 취소된 것: 오류를 띄우지 않는다
             return
@@ -445,6 +447,15 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: 내부
+
+    /// 아침 브리핑용 API 키 (한 번 받으면 앱을 켜 둔 동안 다시 쓰기)
+    private var briefingKeyCache: (kma: String, ecos: String)?
+    func briefingKeys() async -> (kma: String, ecos: String) {
+        if let k = briefingKeyCache, !(k.kma.isEmpty && k.ecos.isEmpty) { return k }
+        guard let s = try? await validSession(), let k = try? await FirebaseREST.briefingKeys(s) else { return ("", "") }
+        briefingKeyCache = k
+        return k
+    }
 
     private func validSession() async throws -> Session {
         guard let s = session else { throw AppError(message: "로그인이 필요해요.") }

@@ -70,7 +70,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(onBriefing: () -> Unit = {}) {
     val context = LocalContext.current
     val settings = context.app().settings
     val scope = rememberCoroutineScope()
@@ -179,6 +179,10 @@ fun SettingsScreen() {
 
             HorizontalDivider()
 
+            com.malbiseo.briefing.BriefingSettings(onListen = onBriefing)
+
+            HorizontalDivider()
+
             Text("음성 답변", style = MaterialTheme.typography.titleMedium)
             SwitchRow(
                 title = "답변 소리로 읽어주기",
@@ -231,6 +235,7 @@ fun SettingsScreen() {
                             .forEach { ReminderScheduler.cancel(context, it.id) }
                     }
                     runCatching { data.memos.list().forEach { com.malbiseo.reminder.MemoReminder.cancel(context, it.id) } }
+                    com.malbiseo.briefing.Briefing.cancel(context)
                     context.app().chatLog.clear()
                     com.malbiseo.ui.memo.MemoFileCache.clear(context)
                     context.app().auth.logout()
@@ -276,6 +281,8 @@ fun SettingsScreen() {
                                 context.app().auth.deleteAccount(deletePassword)
                                 upcoming.forEach { ReminderScheduler.cancel(context, it.id) }
                                 memoIds.forEach { com.malbiseo.reminder.MemoReminder.cancel(context, it) }
+                                com.malbiseo.briefing.Briefing.cancel(context)
+                                com.malbiseo.briefing.Briefing.clear(context)
                                 context.app().chatLog.clear()
                                 settings.clear()
                                 askDelete = false
