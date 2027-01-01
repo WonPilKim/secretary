@@ -38,7 +38,7 @@
 
 - 인터넷이 끊겨도 Firestore 오프라인 캐시로 계속 쓸 수 있고, 연결되면 자동으로 서버와 맞춰집니다.
 - 다른 폰에서 바꾼 내용은 실시간으로 반영됩니다.
-- `firestore.rules` 보안 규칙으로 **본인 데이터만** 읽고 쓸 수 있습니다.
+- `web/firestore.rules` 보안 규칙으로 **본인 데이터만** 읽고 쓸 수 있습니다.
 
 ### Firebase 설정 (처음 한 번)
 
@@ -47,7 +47,7 @@
 3. 받은 파일을 `android/app/google-services.json` 위치에 넣기 (이 파일이 없으면 빌드가 실패합니다)
 4. **빌드 → Authentication → 시작하기 → 로그인 방법 → 이메일/비밀번호 → 사용 설정**
 5. **빌드 → Firestore Database → 데이터베이스 만들기** → 위치 `asia-northeast3 (서울)` → **프로덕션 모드**
-6. Firestore의 **규칙** 탭에 `firestore.rules` 내용을 붙여넣고 **게시**
+6. Firestore의 **규칙** 탭에 `web/firestore.rules` 내용을 붙여넣고 **게시**
 7. Android Studio에서 **Sync Project with Gradle Files** 후 실행
 
 가입한 사용자는 Firebase 콘솔의 **Authentication → 사용자** 탭, 저장된 데이터는 **Firestore Database → 데이터** 탭에서 볼 수 있습니다.

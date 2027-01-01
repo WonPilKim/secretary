@@ -181,7 +181,7 @@ Play Console → **스토어 등록정보** 및 **앱 콘텐츠**에 그대로 �
 ## 7. 고객지원 문의 받기 (malbiseo.kr/support)
 
 - 문의 양식 내용은 Firestore의 `inquiries` 컬렉션에 저장됩니다.
-- 보안 규칙(`android/firestore.rules`)으로 **보내기만 가능**하고, 읽기·수정·삭제는 막혀 있습니다.
+- 보안 규칙(`android/web/firestore.rules`)으로 **보내기만 가능**하고, 읽기·수정·삭제는 막혀 있습니다.
 - 보안 규칙을 바꿨을 때는 홈페이지와 함께 올립니다.
   ```
   firebase deploy --only hosting,firestore:rules

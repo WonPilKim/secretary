@@ -184,7 +184,7 @@ inquiries/{id}                  홈페이지 문의·오류 신고
 
 ---
 
-## 4. 보안 규칙 요약 (`android/firestore.rules`)
+## 4. 보안 규칙 요약 (`android/web/firestore.rules`)
 
 | 경로 | 읽기 | 쓰기 |
 |---|---|---|
