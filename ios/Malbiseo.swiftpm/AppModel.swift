@@ -76,7 +76,7 @@ final class AppModel: ObservableObject {
         let s = try await validSession()
         try await FirebaseREST.deleteAccount(s, password: password)
         Reminders.cancelAll()
-        for key in [Reminders.dayBeforeKey, Speaker.speakRepliesKey, Speaker.speakTypedKey, AIAssistant.enabledKey] + Briefing.allKeys {
+        for key in [Reminders.dayBeforeKey, Speaker.speakRepliesKey, Speaker.speakTypedKey, AIAssistant.enabledKey] + Briefing.allKeys + HealthSync.allKeys {
             UserDefaults.standard.removeObject(forKey: key)
         }
         signOut()
@@ -102,6 +102,7 @@ final class AppModel: ObservableObject {
         goalLogs = []
         chat = []
         AIAssistant.reset()
+        for key in [HealthSync.pendingKey, HealthSync.lastKey, HealthSync.linksKey] { UserDefaults.standard.removeObject(forKey: key) }
         Reminders.cancelAll()
         SecureStore.delete(storeKey)
     }

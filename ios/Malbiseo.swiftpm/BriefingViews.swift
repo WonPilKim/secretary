@@ -37,6 +37,8 @@ struct BriefingView: View {
             }
         }
         .task {
+            // 단축어가 건강 기록을 같이 보냈으면 목표에 먼저 넣고 브리핑에 담는다
+            await HealthSync.applyPending(model: model)
             let c = await Briefing.build(model: model)
             content = c
             play(c)
@@ -198,7 +200,7 @@ struct BriefingSettingsCard: View {
                 Toggle("증시 (코스피·코스닥)", isOn: $market).tint(.brand)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("⏰ 알람 끄면 바로 브리핑").font(.subheadline.weight(.bold))
-                    Text("단축어 앱 → 자동화 → \"알람\" → \"알람이 멈출 때\" → 말비서 \"브리핑 듣기\"를 고르면, 알람을 끄자마자 읽어 드려요.")
+                    Text("단축어 앱 → 자동화 → \"알람\" → \"알람이 멈출 때\" → 말비서 \"브리핑 듣기\"를 고르면, 알람을 끄자마자 읽어 드려요. 걸음·러닝 목표가 있으면 목표 화면의 ⌚ 건강 앱 자동 기록에서 \"건강 기록 보내기\"로 어제 기록도 같이 넣을 수 있어요.")
                         .font(.caption).foregroundColor(.subText)
                 }
                 .padding(10)

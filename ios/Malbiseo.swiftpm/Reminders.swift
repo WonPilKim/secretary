@@ -183,6 +183,8 @@ final class NotificationRouter: NSObject, ObservableObject, UNUserNotificationCe
     @Published var openMemoId: String?
     /// 아침 브리핑 알림(또는 단축어 "브리핑 듣기")으로 열렸으면 true
     @Published var openBriefing = false
+    /// 단축어 "건강 기록 보내기"로 받은 값이 있으면 true (목표에 기록하고 나면 false)
+    @Published var healthPending = false
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {

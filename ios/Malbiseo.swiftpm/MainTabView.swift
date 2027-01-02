@@ -64,6 +64,15 @@ struct MainTabView: View {
             if open { showBriefing = true; router.openBriefing = false }
         }
         .sheet(isPresented: $showBriefing) { BriefingView().environmentObject(model) }
+        // 단축어로 받은 건강 기록을 연결한 목표에 넣고, 비서 화면에 알려 준다
+        .onReceive(router.$healthPending) { pending in
+            guard pending else { return }
+            router.healthPending = false
+            Task {
+                guard let r = await HealthSync.applyPending(model: model), !r.lines.isEmpty else { return }
+                model.chat.append(ChatMessage(text: "⌚ 건강 앱 기록을 목표에 넣었어요.\n" + r.lines.joined(separator: "\n"), fromUser: false))
+            }
+        }
         .task { if model.memos.isEmpty && model.meetings.isEmpty && model.schedules.isEmpty { await model.reload() } }
         // 저장을 여러 번 해서 조건이 되면, 저장 직후가 아니라 잠깐 뒤에 별점 창을 띄운다
         .onChange(of: model.askReview) { ask in

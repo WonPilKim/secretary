@@ -221,6 +221,13 @@ enum Briefing {
         wd.dateFormat = "M월 d일 EEEE"
         say.append("좋은 아침이에요. \(wd.string(from: now))이에요.")
 
+        // 건강 앱 기록 (단축어로 받은 어제 기록): "어제 8,200걸음 걸었고, 5.2km 달렸어요."
+        let yesterday = GoalLogic.key(Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now)
+        if let h = HealthSync.last(), h.date == yesterday || h.date == GoalLogic.key(now) {
+            if !h.speech.isEmpty { say.append(h.speech) }
+            c.lines += h.lines
+        }
+
         if let w = c.weather {
             var s = "\(josa(w.region, "은", "는")) \(w.sky == "맑음" ? "맑고" : w.sky == "흐림" ? "흐리고" : "구름이 많고")"
             if let lo = w.min, let hi = w.max { s += ", 최저 \(temp(lo)), 최고 \(temp(hi))예요." } else { s += "요." }

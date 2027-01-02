@@ -537,6 +537,7 @@ struct GoalDetailView: View {
                 }
                 }
                 }
+                GoalHealthCard(goal: g)
             }
             .padding(16)
             .frame(maxWidth: 700)
