@@ -35,6 +35,7 @@ struct MainTabView: View {
     @Environment(\.requestReview) private var requestReview
     @ObservedObject private var router = NotificationRouter.shared
     @State private var showBriefing = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         VStack(spacing: 0) {
@@ -70,9 +71,15 @@ struct MainTabView: View {
             router.healthPending = false
             Task {
                 guard let r = await HealthSync.applyPending(model: model), !r.lines.isEmpty else { return }
-                model.chat.append(ChatMessage(text: "⌚ 건강 앱 기록을 목표에 넣었어요.\n" + r.lines.joined(separator: "\n"), fromUser: false))
+                let head = r.days > 1 ? "⌚ 지난 건강 기록 \(r.days)일치를 목표에 넣었어요." : "⌚ 건강 앱 기록을 목표에 넣었어요."
+                model.chat.append(ChatMessage(text: head + "\n" + r.lines.joined(separator: "\n"), fromUser: false))
             }
         }
+        // 앱을 열지 않고 받은 지난 기록이 있으면 열 때 넣는다
+        .onChange(of: scenePhase) { phase in
+            if phase == .active && HealthSync.hasPending { router.healthPending = true }
+        }
+        .onAppear { if HealthSync.hasPending { router.healthPending = true } }
         .task { if model.memos.isEmpty && model.meetings.isEmpty && model.schedules.isEmpty { await model.reload() } }
         // 저장을 여러 번 해서 조건이 되면, 저장 직후가 아니라 잠깐 뒤에 별점 창을 띄운다
         .onChange(of: model.askReview) { ask in
