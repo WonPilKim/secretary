@@ -6,6 +6,10 @@ struct ChatMessage: Identifiable, Equatable {
     let id = UUID()
     let text: String
     let fromUser: Bool
+    /// Apple Intelligence 가 답했는지 (말풍선에 ✨ AI 표시)
+    var ai = false
+    /// AI 가 한 일 (카드로 보여 주고 되돌릴 수 있게)
+    var actions: [AIDone] = []
 }
 
 /// 비서 탭: 안드로이드와 같은 대화 화면
@@ -36,6 +40,11 @@ struct AssistantView: View {
     @State private var saveIntent = false
     /// 말로 지우기: 몇 번째를 지울지 고르는 중 / 지울지 확인하는 중
     @State private var pendingDelete: DeleteTarget?
+    /// 이번 답을 AI 가 했는지, AI 가 한 일
+    @State private var aiUsed = false
+    @State private var aiActions: [AIDone] = []
+    /// AI 가 되물었으면 다음 말도 AI 가 먼저 듣는다
+    @State private var aiFollowUp = false
     /// 혹시 다시 켜지지 못한 경우를 위한 확인 (3초마다)
     private let wakeTick = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
 
@@ -252,16 +261,18 @@ struct AssistantView: View {
         busy = true
         Task {
             saveIntent = autoSave
+            aiUsed = false
+            aiActions = []
             var reply = await handle(text)
             saveIntent = false
             if autoSave, let p = pendingSchedule {
                 pendingSchedule = nil
                 reply = await saveAndReply(p)
             }
-            model.chat.append(ChatMessage(text: reply, fromUser: false))
+            model.chat.append(ChatMessage(text: reply, fromUser: false, ai: aiUsed, actions: aiActions))
             busy = false
             // 비서가 되물었으면(“추가할까요?”, “무엇을 메모할까요?”) 다음 대답은 "말비서" 없이 듣는다
-            let followUp = byVoice && (pendingSchedule != nil || askingTitleFor != nil || awaitingMemo || pendingDelete != nil)
+            let followUp = byVoice && (pendingSchedule != nil || askingTitleFor != nil || awaitingMemo || pendingDelete != nil || aiFollowUp)
             if speakReplies && (byVoice || speakTyped) {
                 wake.stop()
                 Speaker.shared.speak(reply) { resumeWake(followUp: followUp) }   // 다 읽고 나서 다시 듣는다
@@ -812,6 +823,14 @@ struct AssistantView: View {
             // 그 밖의 말은 새 명령으로 처리
         }
 
+        // ── AI 비서 (Apple Intelligence, 기기 안): AI 가 되물은 뒤의 대답, 길거나 여러 부탁이 섞인 말 ──
+        let followingAI = aiFollowUp
+        aiFollowUp = false
+        if !saveIntent && AIAssistant.isReady && (followingAI || AIAssistant.looksComplex(cmd)),
+           let r = await askAI(cmd) {
+            return r
+        }
+
         // 아침 브리핑: "오늘 브리핑", "브리핑 해줘", "좋은 아침"
         if !saveIntent && (cmd.contains("브리핑") || cmd.replacingOccurrences(of: " ", with: "").hasPrefix("좋은아침")) {
             return await Briefing.build(model: model).speech
@@ -890,13 +909,28 @@ struct AssistantView: View {
             return "오늘은 \(Fmt.fullDate.string(from: Date())) 입니다."
         }
 
+        // 규칙으로 못 알아들은 말은 AI 에게
+        if AIAssistant.isReady, let r = await askAI(cmd) { return r }
+
         return "잘 못 알아들었어요. 다시 말씀해 주세요.\n예: \"메모 우유 사기\", \"내일 3시 치과 일정 추가\", \"오늘 일정\", \"오늘 5만 원 저축했어\""
+    }
+
+    /// AI 비서에게 묻기. 실패하면 nil (규칙 답을 쓴다)
+    private func askAI(_ cmd: String) async -> String? {
+        guard let r = await AIAssistant.respond(cmd, model: model) else { return nil }
+        aiUsed = true
+        aiActions = r.actions
+        let t = r.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        aiFollowUp = r.actions.isEmpty && (t.hasSuffix("?") || t.hasSuffix("까요") || t.hasSuffix("나요"))
+        return r.text
     }
 }
 
 /// 말풍선: 사용자는 오른쪽 보라색, 비서는 왼쪽 카드 + "말" 아이콘
 struct Bubble: View {
+    @EnvironmentObject var model: AppModel
     let message: ChatMessage
+    @State private var undoing: UUID?
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
@@ -914,14 +948,61 @@ struct Bubble: View {
                     .frame(width: 28, height: 28)
                     .background(Color.brand)
                     .clipShape(Circle())
-                Text(message.text)
+                VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if message.ai {
+                            Text("✨ AI")
+                                .font(.caption2.weight(.bold))
+                                .foregroundColor(.purple)
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(Color.purple.opacity(0.12))
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                        }
+                        Text(message.text)
+                            .textSelection(.enabled)
+                    }
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(Color.cardBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.cardBorder, lineWidth: 1))
-                    .textSelection(.enabled)
+                    ForEach(message.actions) { a in actionCard(a) }
+                }
                 Spacer(minLength: 60)
             }
         }
+    }
+
+    /// AI 가 한 일 카드: 📅 일정 추가 · 1월 12일 (화) 오후 12:00 민수랑 점심 [되돌리기]
+    private func actionCard(_ a: AIDone) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Text(a.icon)
+            (Text(a.title).bold().foregroundColor(.brand) + Text(" · \(a.label)"))
+                .font(.footnote)
+                .strikethrough(a.undone)
+                .foregroundColor(a.undone ? .subText : .primary)
+            Spacer(minLength: 4)
+            if a.undone {
+                Text("되돌림").font(.footnote).foregroundColor(.subText)
+            } else if a.undoable {
+                Button {
+                    undoing = a.id
+                    Task {
+                        let ok = await AIAssistant.undo(a, model: model)
+                        if ok, let i = model.chat.firstIndex(where: { $0.id == message.id }),
+                           let j = model.chat[i].actions.firstIndex(where: { $0.id == a.id }) {
+                            model.chat[i].actions[j].undone = true
+                        }
+                        undoing = nil
+                    }
+                } label: {
+                    Text(undoing == a.id ? "되돌리는 중" : "되돌리기").font(.footnote.weight(.semibold))
+                }
+                .disabled(undoing != nil)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(Color.brand.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Color.brand.opacity(0.2), lineWidth: 1))
     }
 }

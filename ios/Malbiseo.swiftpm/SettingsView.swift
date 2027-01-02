@@ -11,9 +11,10 @@ struct SettingsTabView: View {
     @AppStorage(Speaker.speakTypedKey) private var speakTyped = false
     @AppStorage(Reminders.dayBeforeKey) private var dayBefore = true
     @AppStorage(WakeListener.enabledKey) private var wakeOn = false
+    @AppStorage(AIAssistant.enabledKey) private var aiOn = true
 
     /// 아이패드에 최신 파일이 들어갔는지 확인용 (zip 을 새로 보낼 때마다 올린다)
-    static let build = "0101-2"
+    static let build = "0102-1"
 
     private let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1"
 
@@ -67,6 +68,28 @@ struct SettingsTabView: View {
             BriefingSettingsCard()
                 .card()
                 .padding(.horizontal, 16)
+
+            // AI 비서 (Apple Intelligence)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("✨ AI 비서").font(.headline)
+                Toggle(isOn: $aiOn) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("편하게 말해도 알아듣기")
+                        Text("\"다음 주 화요일 점심 민수랑 약속, 전날 저녁에 알려 줘\"처럼 길게 말하거나 여러 가지를 한 번에 부탁해도 Apple Intelligence 가 알아듣고 처리해요. 이 기기 안에서만 처리하고 밖으로 보내지 않아요. 무료예요.")
+                            .font(.caption).foregroundColor(.subText)
+                    }
+                }
+                .tint(.brand)
+                .onChange(of: aiOn) { _ in AIAssistant.reset() }
+                if aiOn && !AISummary.isAvailable {
+                    Text(AISummary.unavailableReason.replacingOccurrences(of: "AI 요약을 쓸 수 있어요", with: "AI 비서를 쓸 수 있어요")
+                        .replacingOccurrences(of: "무료 요약을 사용해요", with: "지금처럼 정해진 말로 알아들어요")
+                        .replacingOccurrences(of: "AI 요약", with: "AI 비서"))
+                        .font(.caption).foregroundColor(.orange)
+                }
+            }
+            .card()
+            .padding(.horizontal, 16)
 
             // 음성 답변
             VStack(alignment: .leading, spacing: 10) {
