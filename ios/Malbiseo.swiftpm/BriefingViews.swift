@@ -202,7 +202,7 @@ struct BriefingSettingsCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("⏰ 알람 끄면 바로 브리핑").font(.subheadline.weight(.bold))
                     Toggle("알람 단축어 쓰기", isOn: $clip).tint(.brand).font(.subheadline)
-                    Text("단축어 앱에서 새 단축어: \"텍스트\" 말비서 브리핑 → \"클립보드에 복사\" → \"앱 열기\" Malbiseo (앱 목록에는 영문 이름). 그다음 자동화 → \"알람\" → \"알람이 멈출 때\" → 이 단축어 → 즉시 실행. 알람을 끄면 말비서가 열리면서 바로 읽어 드려요. 걸음·러닝 목표가 있으면 목표 화면의 ⌚ 건강 앱 자동 기록 안내대로 만들면 어제 기록도 같이 넣어요.")
+                    Text("단축어 앱에서 새 단축어: \"텍스트\" 말비서 브리핑 → \"클립보드에 복사\" → \"앱 열기\" 말비서. 그다음 자동화 → \"알람\" → \"알람이 멈출 때\" → 이 단축어 → 즉시 실행. 알람을 끄면 말비서가 열리면서 바로 읽어 드려요. 걸음·러닝 목표가 있으면 목표 화면의 ⌚ 건강 앱 자동 기록 안내대로 만들면 어제 기록도 같이 넣어요.")
                         .font(.caption).foregroundColor(.subText)
                     Text("붙여넣기를 매번 묻지 않게: 설정 앱 → 말비서 → 다른 앱에서 붙여넣기 → 허용")
                         .font(.caption2).foregroundColor(.subText)

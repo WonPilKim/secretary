@@ -16,12 +16,13 @@ let package = Package(
     ],
     products: [
         .iOSApplication(
-            name: "Malbiseo",
+            // 홈 화면·단축어·검색에 보이는 이름 (Swift Playgrounds 앱 설정의 "이름"과 같은 칸)
+            name: "말비서",
             targets: ["AppModule"],
             bundleIdentifier: "com.malbiseo.app",
             teamIdentifier: "87N6H65VPW",
             displayVersion: "1.1.1",
-            bundleVersion: "41",
+            bundleVersion: "42",
             appIcon: .asset("AppIcon"),
             accentColor: .presetColor(.indigo),
             supportedDeviceFamilies: [
