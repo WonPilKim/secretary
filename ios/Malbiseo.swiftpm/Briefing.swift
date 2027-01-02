@@ -13,7 +13,9 @@ enum Briefing {
     static let regionKey = "malbiseo.briefing.region"
     static let weatherKey = "malbiseo.briefing.weather"
     static let marketKey = "malbiseo.briefing.market"
-    static let allKeys = [enabledKey, minuteKey, regionKey, weatherKey, marketKey]
+    /// 알람 단축어(클립보드 "말비서 브리핑" + 앱 열기)로 브리핑을 여는지
+    static let clipKey = "malbiseo.briefing.clip"
+    static let allKeys = [enabledKey, minuteKey, regionKey, weatherKey, marketKey, clipKey]
 
     static var enabled: Bool { UserDefaults.standard.bool(forKey: enabledKey) }
     static var minute: Int { UserDefaults.standard.object(forKey: minuteKey) as? Int ?? 7 * 60 }

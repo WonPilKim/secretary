@@ -76,10 +76,11 @@ struct MainTabView: View {
             }
         }
         // 앱을 열지 않고 받은 지난 기록이 있으면 열 때 넣는다
+        // 단축어가 클립보드에 남긴 "말비서건강 / 말비서 브리핑" 글도 열 때 읽는다
         .onChange(of: scenePhase) { phase in
-            if phase == .active && HealthSync.hasPending { router.healthPending = true }
+            if phase == .active { checkShortcutInbox() }
         }
-        .onAppear { if HealthSync.hasPending { router.healthPending = true } }
+        .onAppear { checkShortcutInbox() }
         .task { if model.memos.isEmpty && model.meetings.isEmpty && model.schedules.isEmpty { await model.reload() } }
         // 저장을 여러 번 해서 조건이 되면, 저장 직후가 아니라 잠깐 뒤에 별점 창을 띄운다
         .onChange(of: model.askReview) { ask in
@@ -91,6 +92,14 @@ struct MainTabView: View {
                 model.askReview = false
             }
         }
+    }
+
+    private func checkShortcutInbox() {
+        if let clip = HealthSync.readClipboard() {
+            for p in clip.payloads { HealthSync.enqueue(p) }
+            if clip.briefing { router.openBriefing = true }
+        }
+        if HealthSync.hasPending { router.healthPending = true }
     }
 }
 

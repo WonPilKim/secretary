@@ -49,7 +49,8 @@ enum HealthSync {
     static let linksKey = "malbiseo.health.links"
     static let pendingKey = "malbiseo.health.pending"
     static let lastKey = "malbiseo.health.last"
-    static var allKeys: [String] { [consentKey, linksKey, pendingKey, lastKey] }
+    static let clipCountKey = "malbiseo.clip.count"
+    static var allKeys: [String] { [consentKey, linksKey, pendingKey, lastKey, clipCountKey] }
     /// 자동 기록에 붙이는 표시 (같은 날 다시 보내면 이 줄을 바꾼다)
     static let mark = "⌚ 건강 앱"
 
@@ -114,6 +115,85 @@ enum HealthSync {
     }
     static var hasPending: Bool { UserDefaults.standard.data(forKey: pendingKey) != nil }
 
+    // MARK: 클립보드로 받기
+    // Swift Playgrounds 빌드에는 단축어 동작이 등록되지 않아서, 단축어가 아래 글을 클립보드에 복사하고
+    // "앱 열기 → 말비서"를 하면 열릴 때 읽는다.
+    //   말비서건강 브리핑            ← 첫 줄 (브리핑을 붙이면 브리핑도 연다. "말비서 브리핑"만 있어도 된다)
+    //   걸음 2027년 1월 1일 오전 12:00 = 8,200
+    //   달리기 2027. 1. 1. = 5.2
+    // 줄 맨 앞: 걸음 · 달리기(거리) · 운동 · 체중, 날짜가 없으면 어제, 값은 "=" 뒤의 숫자
+
+    struct Clip { var payloads: [Payload]; var briefing: Bool }
+
+    /// 클립보드를 볼지: 건강 자동 기록을 켰거나, 알람 단축어로 브리핑을 쓰는 사람만 (다른 사람은 붙여넣기 허용 창이 뜨지 않게)
+    static var watchesClipboard: Bool {
+        let d = UserDefaults.standard
+        return (d.bool(forKey: consentKey) && !links().isEmpty) || d.bool(forKey: Briefing.clipKey)
+    }
+
+    /// 새로 복사된 말비서 글이 있으면 읽고 클립보드를 비운다
+    static func readClipboard() -> Clip? {
+        let pb = UIPasteboard.general
+        let d = UserDefaults.standard
+        guard watchesClipboard, pb.hasStrings, pb.changeCount != d.integer(forKey: clipCountKey) else { return nil }
+        d.set(pb.changeCount, forKey: clipCountKey)
+        guard let text = pb.string, let clip = parse(text) else { return nil }
+        pb.items = []
+        d.set(pb.changeCount, forKey: clipCountKey)
+        return clip
+    }
+
+    static func parse(_ text: String) -> Clip? {
+        var lines = text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard let head = lines.first?.replacingOccurrences(of: " ", with: ""),
+              head.hasPrefix("말비서건강") || head.hasPrefix("말비서브리핑") else { return nil }
+        lines.removeFirst()
+        let yesterday = GoalLogic.key(Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date())
+        var byDate: [String: Payload] = [:]
+        for line in lines {
+            guard let word = line.split(separator: " ").first.map(String.init), let kind = source(word) else { continue }
+            let date = dateKey(in: line) ?? yesterday
+            let valuePart = line.range(of: "=", options: .backwards).map { String(line[$0.upperBound...]) } ?? line
+            guard let v = firstNumber(valuePart), v > 0 else { continue }
+            var p = byDate[date] ?? Payload(date: date)
+            switch kind {
+            case .steps: p.steps = v
+            case .run: p.runKm = v > 200 ? v / 1000 : v   // 미터로 왔으면 km 로
+            case .workout: p.workoutMin = v
+            case .weight: p.weight = v
+            }
+            byDate[date] = p
+        }
+        return Clip(payloads: byDate.values.sorted { $0.date < $1.date }, briefing: head.contains("브리핑"))
+    }
+
+    private static func source(_ word: String) -> HealthSource? {
+        let w = word.lowercased()
+        if w.contains("걸음") || w.contains("step") { return .steps }
+        if w.contains("달리기") || w.contains("러닝") || w.contains("거리") || w.contains("run") { return .run }
+        if w.contains("운동") || w.contains("workout") { return .workout }
+        if w.contains("체중") || w.contains("몸무게") || w.contains("weight") { return .weight }
+        return nil
+    }
+
+    /// "2027-01-01", "2027. 1. 1.", "2027년 1월 1일" 모두
+    private static func dateKey(in s: String) -> String? {
+        guard let re = try? NSRegularExpression(pattern: "(\\d{4})\\s*[-./년]\\s*(\\d{1,2})\\s*[-./월]\\s*(\\d{1,2})"),
+              let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)), m.numberOfRanges == 4 else { return nil }
+        let n = (1...3).compactMap { Range(m.range(at: $0), in: s).flatMap { Int(s[$0]) } }
+        guard n.count == 3, (1...12).contains(n[1]), (1...31).contains(n[2]) else { return nil }
+        return String(format: "%04d-%02d-%02d", n[0], n[1], n[2])
+    }
+
+    private static func firstNumber(_ s: String) -> Double? {
+        guard let re = try? NSRegularExpression(pattern: "[0-9][0-9,]*(\\.[0-9]+)?"),
+              let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
+              let r = Range(m.range, in: s) else { return nil }
+        return Double(s[r].replacingOccurrences(of: ",", with: ""))
+    }
+
     /// 브리핑용 마지막 요약 (이 기기에만, 날짜와 한 줄)
     struct Last: Codable { var date: String; var speech: String; var lines: [String] }
     static func last() -> Last? {
@@ -146,6 +226,8 @@ enum HealthSync {
     @MainActor private static func apply(_ queue: [Payload], model: AppModel) async -> ApplyResult? {
         // 동의하지 않았으면 받은 값은 쓰지 않고 버린다
         guard UserDefaults.standard.bool(forKey: consentKey) else { return nil }
+        // 앱을 막 켰으면 목표를 먼저 불러온다 (없으면 기록할 곳을 못 찾는다)
+        if model.goals.isEmpty { await model.reload() }
         let today = GoalLogic.todayKey()
         let yesterday = GoalLogic.key(Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date())
         let oldest = GoalLogic.key(Calendar.current.date(byAdding: .day, value: -400, to: Date()) ?? Date())
@@ -198,7 +280,7 @@ enum HealthSync {
         lines += skipped
 
         // 브리핑에서 읽을 한마디 (어제·오늘 기록이 있을 때): "어제 8,200걸음 걸었고, 5.2km 달렸어요."
-        if let p = days.last(where: { $0.date == yesterday || $0.date == today }) {
+        if let p = days.first(where: { $0.date == yesterday }) ?? days.first(where: { $0.date == today }) {
             let word = p.date == today ? "오늘" : "어제"
             var parts: [String] = []
             if let v = p.steps, v > 0 { parts.append("\(HealthSource.steps.spoken(v)) 걸었고") }
@@ -209,7 +291,7 @@ enum HealthSync {
                 let t = "\(word) " + parts.joined(separator: ", ")
                 speech = String(t.dropLast(1)) + "어요."
             }
-            let last = Last(date: p.date, speech: speech, lines: single ? lines : [])
+            let last = Last(date: p.date, speech: speech, lines: days.count <= 2 ? lines : [])
             if let d = try? JSONEncoder().encode(last) { UserDefaults.standard.set(d, forKey: lastKey) }
         }
         return ApplyResult(lines: lines, days: days.count)
@@ -419,7 +501,7 @@ struct HealthConsentSheet: View {
                         Divider()
                         KeyValueRow(key: "보관", value: "목표 기록으로 보관, 끄면서 지우거나 탈퇴하면 삭제")
                         Divider()
-                        KeyValueRow(key: "가져오는 곳", value: "iPhone 건강 앱 (단축어가 보낸 하루 합계만)")
+                        KeyValueRow(key: "가져오는 곳", value: "iPhone 건강 앱 (단축어가 클립보드로 보낸 하루 합계만)")
                     }
                     .padding(12).card()
                     VStack(alignment: .leading, spacing: 6) {
@@ -453,23 +535,21 @@ struct HealthGuideSheet: View {
     @State var tab: Int
     @Environment(\.dismiss) private var dismiss
 
-    private let daily = [
-        "단축어 앱 → 오른쪽 위 + → 새 단축어 이름 \"말비서 아침\"",
-        "동작 추가 → \"건강 샘플 찾기\" → 종류 \"걸음\", 날짜를 어제로 (걸음 수를 쓸 때)",
-        "동작 추가 → \"통계 계산\" → \"합계\" (위에서 찾은 걸음)",
-        "달린 거리도 쓰면: \"건강 샘플 찾기\" → 종류 \"운동\", 운동 종류 \"달리기\", 날짜 어제 → 거리 \"합계\"",
-        "동작 추가 → \"말비서\" → \"건강 기록 보내기\" → 걸음 수·달린 거리에 위 합계를 넣고, 날짜 \"어제\", 브리핑 듣기 켬",
-        "단축어 앱 → 자동화 → + → \"알람\" → \"알람이 멈출 때\" → \"말비서 아침\" 고르고 \"즉시 실행\""
-    ]
-    private let past = [
-        "단축어 앱 → + → 새 단축어 이름 \"말비서 지난 기록\"",
-        "동작 추가 → \"반복\" → 30회 (가져올 날 수)",
-        "반복 안에 → \"날짜 조정\" → 현재 날짜에서 \"반복 색인\"만큼 일(day) 빼기",
-        "반복 안에 → \"건강 샘플 찾기\" → 종류 \"걸음\", 날짜가 위에서 조정한 날짜인 것 → \"통계 계산\" \"합계\"",
-        "달린 거리도 쓰면: 같은 방법으로 종류 \"운동\", 운동 종류 \"달리기\" → 거리 \"합계\"",
-        "반복 안에 → \"말비서\" → \"지난 건강 기록 보내기\" → 날짜는 조정한 날짜, 걸음 수·달린 거리에 합계",
-        "단축어를 한 번 실행하고 (몇 분 걸릴 수 있어요) 말비서를 열면 목표에 들어가요"
-    ]
+    private func steps(days: Int, head: String) -> [String] {
+        [
+            "단축어 앱 → + → 새 단축어 (예: \(days == 2 ? "말비서 아침" : "말비서 지난기록"))",
+            "\"건강 샘플 찾기\" → 유형 \"걸음\", 시작일 \"다음 과거 기간 내에 있음 \(days)일\", 단위 \"걸음\", 다음으로 그룹화 \"일\"",
+            "\"각 항목 반복\" → 안에 \"텍스트\" 동작: 걸음 [반복 항목의 시작일] = [반복 항목]",
+            "\"반복 종료\" 아래에 \"텍스트\" 동작: 첫 줄 \(head), 다음 줄 [반복 결과]",
+            "\"클립보드에 복사\" (바로 위 텍스트)",
+            "\"앱 열기\" → 말비서",
+            days == 2
+                ? "자동화 → + → \"알람\" → \"알람이 멈출 때\" → \"말비서 아침\" → \"즉시 실행\""
+                : "단축어를 한 번 실행하면 말비서가 열리면서 목표에 들어가요"
+        ]
+    }
+    private var daily: [String] { steps(days: 2, head: "말비서건강 브리핑") }
+    private var past: [String] { steps(days: 30, head: "말비서건강") }
 
     var body: some View {
         NavigationStack {
@@ -480,6 +560,10 @@ struct HealthGuideSheet: View {
                         Text("지난 기록 가져오기").tag(1)
                     }
                     .pickerStyle(.segmented)
+                    Text("말비서가 받는 글 (예)").font(.caption.weight(.bold))
+                    Text("말비서건강\n걸음 2027년 1월 1일 오전 12:00 = 8,200\n걸음 2027년 1월 2일 오전 12:00 = 3,100")
+                        .font(.caption.monospaced()).padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.cardBorder.opacity(0.4)).clipShape(RoundedRectangle(cornerRadius: 10))
                     Text(tab == 0
                          ? "알람을 끄면 어제 기록을 목표에 넣고, 바로 아침 브리핑을 읽어 줘요. 한 번만 설정하면 매일 자동이에요."
                          : "목표를 만들기 전의 기록도 채울 수 있어요. 한 번만 실행하면 돼요. 같은 날을 다시 보내도 그날 값으로 바뀌어 두 번 더해지지 않아요.")
@@ -494,14 +578,15 @@ struct HealthGuideSheet: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("💡 알아 두세요").font(.subheadline.weight(.bold))
                         if tab == 0 {
-                            Text("• 폰이 잠겨 있으면 건강 기록을 읽지 못해요. 그래서 알람을 끌 때(폰을 쓰는 순간) 어제 기록을 보내는 걸 추천해요.")
+                            Text("• 폰이 잠겨 있으면 건강 기록을 읽지 못해요. 그래서 알람을 끌 때(폰을 쓰는 순간) 보내는 걸 추천해요. 어제와 오늘 기록을 같이 보내고, 브리핑은 어제 기록을 읽어요.")
                             Text("• 건강 앱이 허용을 물으면 필요한 항목(걸음·운동)만 허용해 주세요.")
-                            Text("• 예전에 만든 \"알람 → 브리핑 듣기\" 자동화가 있으면 이걸로 바꾸면 돼요.")
                         } else {
                             Text("• 이미 말로 적은 기록은 그대로 둬요. 같은 러닝을 말로도 적었다면 거리가 두 번 들어갈 수 있으니, 그날 말로 적은 기록을 지워 주세요.")
                             Text("• 한 번에 30일 정도를 추천해요. 너무 많으면 단축어가 느려질 수 있어요.")
-                            Text("• 실행하는 동안 폰을 잠그지 마세요. 잠기면 건강 기록을 읽지 못해요.")
                         }
+                        Text("• \"붙여넣기 허용\"을 매번 묻지 않게: 설정 앱 → 말비서 → 다른 앱에서 붙여넣기 → 허용")
+                        Text("• 달린 거리: 같은 방법으로 유형 \"걷기 + 달리기 거리\", 단위 km, 줄 앞을 \"달리기\"로 (걷기도 포함돼요). 체중은 유형 \"체중\", 단위 kg, 줄 앞 \"체중\"")
+                        Text("• 말비서는 \"말비서건강\"으로 시작하는 글만 읽고, 읽은 뒤 클립보드를 비워요.")
                     }
                     .font(.footnote).foregroundColor(.subText)
                     .padding(12)
