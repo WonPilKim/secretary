@@ -203,7 +203,7 @@ enum HealthSync {
     }
 
     /// 한 번 적용한 결과: 비서 화면에 보여 줄 줄들
-    struct ApplyResult { var lines: [String]; var days: Int }
+    struct ApplyResult { var lines: [String]; var days: Int; var saved: Bool }
 
     @MainActor private static var running: Task<ApplyResult?, Never>?
 
@@ -327,7 +327,7 @@ enum HealthSync {
             let last = Last(date: p.date, speech: speech, lines: days.count <= 2 ? lines : [])
             if let d = try? JSONEncoder().encode(last) { UserDefaults.standard.set(d, forKey: lastKey) }
         }
-        return ApplyResult(lines: lines, days: days.count)
+        return ApplyResult(lines: lines, days: days.count, saved: !done.isEmpty)
     }
 
     /// 그날 건강 앱으로 넣은 가계부 줄 지우기

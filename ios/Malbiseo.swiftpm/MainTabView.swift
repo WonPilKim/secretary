@@ -71,7 +71,8 @@ struct MainTabView: View {
             router.healthPending = false
             Task {
                 guard let r = await HealthSync.applyPending(model: model), !r.lines.isEmpty else { return }
-                let head = r.days > 1 ? "⌚ 지난 건강 기록 \(r.days)일치를 목표에 넣었어요." : "⌚ 건강 앱 기록을 목표에 넣었어요."
+                let head = !r.saved ? "⌚ 건강 앱 기록 \(r.days)일치를 받았어요."
+                    : r.days > 1 ? "⌚ 지난 건강 기록 \(r.days)일치를 목표에 넣었어요." : "⌚ 건강 앱 기록을 목표에 넣었어요."
                 model.chat.append(ChatMessage(text: head + "\n" + r.lines.joined(separator: "\n"), fromUser: false))
             }
         }

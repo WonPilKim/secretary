@@ -14,7 +14,7 @@ struct SettingsTabView: View {
     @AppStorage(AIAssistant.enabledKey) private var aiOn = true
 
     /// 아이패드에 최신 파일이 들어갔는지 확인용 (zip 을 새로 보낼 때마다 올린다)
-    static let build = "0102-5"
+    static let build = "0102-6"
 
     private let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1"
 
