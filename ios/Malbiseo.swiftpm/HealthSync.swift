@@ -160,8 +160,9 @@ enum HealthSync {
             var p = byDate[date] ?? Payload(date: date)
             switch kind {
             case .steps: p.steps = v
-            case .run: p.runKm = v > 200 ? v / 1000 : v   // 미터로 왔으면 km 로
-            case .workout: p.workoutMin = v
+            // 달리기·운동은 하루에 여러 번일 수 있어서 같은 날은 더한다
+            case .run: p.runKm = (p.runKm ?? 0) + (v > 200 ? v / 1000 : v)   // 미터로 왔으면 km 로
+            case .workout: p.workoutMin = (p.workoutMin ?? 0) + v
             case .weight: p.weight = v
             }
             byDate[date] = p
@@ -234,19 +235,27 @@ enum HealthSync {
         // 미래 날짜·너무 오래된 날짜는 빼고, 날짜 순서대로
         let days = queue.filter { $0.date <= today && $0.date >= oldest }.sorted { $0.date < $1.date }
         var done: [Done] = []
-        var skipped: [String] = []
         for p in days {
             for (goalId, l) in links() {
                 guard let g = model.goals.first(where: { $0.id == goalId }), let s = l.kind,
                       let v = p.value(s), v > 0 else { continue }
                 if g.isHabit {
                     let need = l.threshold > 0 ? l.threshold : s.defaultThreshold
-                    guard s == .run ? v > 0 : v >= need else {
-                        if days.count == 1 { skipped.append("🎯 \(g.title): \(s.spoken(v)) (기준 \(s.spoken(need))에 못 미쳐 체크하지 않았어요)") }
-                        continue
-                    }
-                    if await model.setHabit(g, done: true, note: "\(mark) · \(s.spoken(v))", date: p.date) {
-                        done.append(Done(goalId: g.id, value: v, checked: true))
+                    let met = need > 0 ? v >= need : v > 0
+                    let old = model.goalLogs.first(where: { $0.goalId == g.id && $0.date == p.date })
+                    let mine = old.map { $0.note.isEmpty || $0.note.hasPrefix(mark) } ?? true
+                    if met {
+                        // 직접 적은 메모가 있으면 메모는 두고 체크만
+                        let note = mine ? "\(mark) · \(s.spoken(v))" : old?.note
+                        if await model.setHabit(g, done: true, note: note, date: p.date) {
+                            done.append(Done(goalId: g.id, value: v, checked: true))
+                        }
+                    } else {
+                        // 기준에 못 미친 날: 체크는 하지 않고 얼마였는지만 남긴다 (이미 체크한 날은 그대로)
+                        if old?.done != true && mine {
+                            _ = await model.setHabit(g, done: false, note: "\(mark) · \(s.spoken(v)) (기준 \(s.spoken(need)))", date: p.date)
+                        }
+                        done.append(Done(goalId: g.id, value: v, checked: false))
                     }
                 } else if g.cumulative {
                     // 같은 날 건강 앱 기록이 이미 있으면 지우고 새 값으로 (두 번 더해지지 않게)
@@ -269,7 +278,21 @@ enum HealthSync {
             guard !mine.isEmpty else { continue }
             let prog = GoalLogic.progress(g, model.goalLogs)
             if g.isHabit {
-                lines.append(single ? "✅ \(g.title) \(dayText) 완료" : "✅ \(g.title): \(mine.count)일 체크")
+                let s = link(g.id)?.kind ?? .steps
+                let checked = mine.filter { $0.checked }
+                let below = mine.filter { !$0.checked }
+                if single {
+                    if let d = checked.first {
+                        lines.append("✅ \(g.title) \(dayText) 완료 (\(s.spoken(d.value)))")
+                    } else if let d = below.first {
+                        lines.append("🎯 \(g.title) \(dayText) \(s.spoken(d.value)): 기준에 못 미쳐 체크하지 않았어요")
+                    }
+                } else {
+                    var t = "✅ \(g.title): \(checked.count)일 체크"
+                    if !below.isEmpty { t += " · 기준 못 미친 날 \(below.count)일" }
+                    if let best = mine.map({ $0.value }).max() { t += " (가장 많은 날 \(s.spoken(best)))" }
+                    lines.append(t)
+                }
             } else if g.cumulative {
                 let sum = mine.reduce(0) { $0 + $1.value }
                 lines.append((single ? "🏃 \(g.title) +" : "🏃 \(g.title): \(mine.count)일치 +") + "\(GoalLogic.amount(sum, g.unit)) · 지금까지 \(GoalLogic.summary(g, prog))")
@@ -277,7 +300,17 @@ enum HealthSync {
                 lines.append(single ? "⚖️ \(g.title) \(GoalLogic.amount(v, g.unit))" : "⚖️ \(g.title): \(mine.count)일치 (마지막 \(GoalLogic.amount(v, g.unit)))")
             }
         }
-        lines += skipped
+        if lines.isEmpty && !days.isEmpty {
+            // 받았지만 넣을 곳이 없을 때도 알려 준다 (아무 말이 없으면 된 건지 알 수 없다)
+            var got: [String] = []
+            for s in HealthSource.allCases {
+                let n = days.filter { ($0.value(s) ?? 0) > 0 }.count
+                if n > 0 { got.append("\(s.label) \(n)일") }
+            }
+            lines.append(got.isEmpty
+                ? "받은 글에서 기록을 찾지 못했어요. 단축어의 텍스트가 \"걸음 [시작일] = [반복 항목]\" 모양인지 확인해 주세요."
+                : "받은 기록: \(got.joined(separator: ", ")). 이 기록을 연결한 목표가 없어요. 목표 화면의 ⌚ 건강 앱 자동 기록에서 연결해 주세요.")
+        }
 
         // 브리핑에서 읽을 한마디 (어제·오늘 기록이 있을 때): "어제 8,200걸음 걸었고, 5.2km 달렸어요."
         if let p = days.first(where: { $0.date == yesterday }) ?? days.first(where: { $0.date == today }) {
@@ -432,7 +465,10 @@ struct GoalHealthCard: View {
                         Text("\(s.spoken(l.threshold > 0 ? l.threshold : s.defaultThreshold)) 넘으면 ✓").font(.subheadline)
                     }
                 } else if goal.isHabit && s == .run {
-                    Text("달리기 기록이 있는 날 ✓").font(.subheadline)
+                    Stepper(value: Binding(get: { l.threshold }, set: { v in save(s, threshold: v) }),
+                            in: 0...42, step: 0.5) {
+                        Text(l.threshold > 0 ? "\(s.spoken(l.threshold)) 넘게 달리면 ✓" : "달리기 기록이 있으면 ✓").font(.subheadline)
+                    }
                 }
                 Button { guideTab = 0; showGuide = true } label: {
                     Label("단축어 설정 방법", systemImage: "list.number").font(.subheadline.weight(.semibold))
@@ -474,9 +510,19 @@ struct GoalHealthCard: View {
     }
 
     private func save(_ s: HealthSource, threshold: Double? = nil) {
-        let l = HealthSync.Link(source: s.rawValue, threshold: threshold ?? (link?.source == s.rawValue ? link?.threshold ?? 0 : 0))
+        var t = threshold ?? (link?.source == s.rawValue ? link?.threshold ?? 0 : 0)
+        // "5키로 뛰기" 처럼 목표 이름에 거리가 있으면 처음 연결할 때 기준으로
+        if threshold == nil && link?.source != s.rawValue && s == .run && goal.isHabit { t = Self.kmInTitle(goal.title) ?? 0 }
+        let l = HealthSync.Link(source: s.rawValue, threshold: t)
         HealthSync.setLink(goal.id, l)
         link = l
+    }
+
+    static func kmInTitle(_ t: String) -> Double? {
+        guard let re = try? NSRegularExpression(pattern: "([0-9]+(?:\\.[0-9]+)?)\\s*(키로|킬로|km|KM|k\\b)"),
+              let m = re.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)),
+              let r = Range(m.range(at: 1), in: t), let v = Double(t[r]), v > 0, v <= 42 else { return nil }
+        return v
     }
 }
 
@@ -585,7 +631,8 @@ struct HealthGuideSheet: View {
                             Text("• 한 번에 30일 정도를 추천해요. 너무 많으면 단축어가 느려질 수 있어요.")
                         }
                         Text("• \"붙여넣기 허용\"을 매번 묻지 않게: 설정 앱 → 말비서 → 다른 앱에서 붙여넣기 → 허용")
-                        Text("• 달린 거리: 같은 방법으로 유형 \"걷기 + 달리기 거리\", 단위 km, 줄 앞을 \"달리기\"로 (걷기도 포함돼요). 체중은 유형 \"체중\", 단위 kg, 줄 앞 \"체중\"")
+                        Text("• 달린 거리(러닝): 한 번 더 \"건강 샘플 찾기\" → 유형 \"운동\", 필터 추가 \"운동 유형\" = 달리기, 시작일 같은 기간, 그룹화 없음 → \"각 항목 반복\" 안에 텍스트: 달리기 [반복 항목의 시작일] = [반복 항목의 거리] → 마지막 텍스트에 이 반복 결과도 한 줄 더 넣기. 같은 날 여러 번 뛰면 더해요.")
+                        Text("• 운동 기록이 안 보이면 유형 \"걷기 + 달리기 거리\"(단위 km, 일별 그룹화)로도 되지만 걸은 거리도 들어가요. 체중은 유형 \"체중\", 단위 kg, 줄 앞 \"체중\"")
                         Text("• 말비서는 \"말비서건강\"으로 시작하는 글만 읽고, 읽은 뒤 클립보드를 비워요.")
                     }
                     .font(.footnote).foregroundColor(.subText)
